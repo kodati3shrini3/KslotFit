@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- opti-GPU icon: two gauge arcs (compute purple, memory blue) over three time slices, one active (green) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- rounded dark square as the icon background -->
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="#2b3542"/>
+  <!-- grey track of the outer (compute) gauge -->
+  <path d="M 50 150 A 78 78 0 0 1 206 150" fill="none" stroke="#4b5666" stroke-width="18" stroke-linecap="round"/>
+  <!-- compute value arc in purple -->
+  <path d="M 50 150 A 78 78 0 0 1 177.7 89.9" fill="none" stroke="#8a64d0" stroke-width="18" stroke-linecap="round"/>
+  <!-- grey track of the inner (memory) gauge -->
+  <path d="M 76 150 A 52 52 0 0 1 180 150" fill="none" stroke="#4b5666" stroke-width="14" stroke-linecap="round"/>
+  <!-- memory value arc in blue -->
+  <path d="M 76 150 A 52 52 0 0 1 119.9 98.6" fill="none" stroke="#4a80d4" stroke-width="14" stroke-linecap="round"/>
+  <!-- three time slices: grey, active green, grey -->
+  <rect x="48" y="180" width="40" height="34" rx="8" fill="#66717f"/>
+  <rect x="108" y="180" width="40" height="34" rx="8" fill="#3e8f5f"/>
+  <rect x="168" y="180" width="40" height="34" rx="8" fill="#66717f"/>
+</svg>

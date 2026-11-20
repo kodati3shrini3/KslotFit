@@ -1,0 +1,29 @@
+# built program (rebuild with: go build -o optiGPU .)
+optiGPU
+optiGPU_arm64
+optigpu
+# stray empty file that a mistyped command once created in the repo root
+/main
+# Go test and profiling output
+*.test
+*.out
+*.prof
+# secrets and keys must never be committed
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+kubeconfig
+*.kubeconfig
+# logs, backups and temporary files
+*.log
+*.bak
+*.tmp
+# Claude Code local settings
+.claude/
+# editor and system files
+.idea/
+.vscode/
+*.swp
+.DS_Store

@@ -1,0 +1,562 @@
+// Step G-3.6 (updated in G-3.10): optiGPU window (GUI)
+// Simple description: a small web server inside the same program. It serves one
+// page to the browser on this machine only and answers the page's questions.
+// Reading is always allowed; changing needs root and a typed word.
+
+// Package main holds the whole optiGPU tool in one package (KISS)
+package main
+
+// Import the standard library packages used in this file
+import (
+	"bytes"         // bytes collects the log of an apply for the page
+	"crypto/rand"   // rand creates the secret page token
+	_ "embed"       // embed puts the page inside the program
+	"encoding/hex"  // hex turns the token into text
+	"encoding/json" // json talks to the page
+	"errors"        // errors recognises a missing settings file
+	"fmt"           // fmt prints start messages
+	"net"           // net opens the local port
+	"net/http"      // http is the web server
+	"os"            // os reads the log file
+	"os/signal"     // signal catches Ctrl+C
+	"path/filepath" // path/filepath builds and reads backup file names
+	"sort"          // sort puts the backup names in time order
+	"strings"       // strings handles the page text and host names
+	"sync"          // sync lets only one change run at a time
+	"syscall"       // syscall names the stop signal
+)
+
+// indexHTML is the one page of the window, stored inside the program
+//
+//go:embed index.html
+var indexHTML string
+
+// applyWord and rollbackWord are the words the user must type in the window
+const (
+	applyWord    = "apply"    // typed before a change
+	rollbackWord = "rollback" // typed before a restore
+)
+
+// server holds what the window needs while it runs
+type server struct {
+	mu         sync.Mutex // protects the settings for a moment (never held while a change runs)
+	busy       sync.Mutex // held while a change runs, so only one change runs at a time
+	cfg        Config     // current settings
+	configPath string     // where the settings file is
+	token      string     // secret that proves a request comes from our own page
+}
+
+// stateAnswer is what the page receives when it asks for the current picture
+type stateAnswer struct {
+	Version    string       `json:"version"`    // optiGPU version
+	Root       bool         `json:"root"`       // true when changes are possible
+	Installed  bool         `json:"installed"`  // true when the settings file exists
+	ConfigPath string       `json:"configPath"` // where the settings file is
+	Config     Config       `json:"config"`     // current settings
+	Error      string       `json:"error"`      // filled when the state could not be read
+	State      State        `json:"state"`      // live state
+	Budget     BudgetResult `json:"budget"`     // result of the budget
+	Warnings   []string     `json:"warnings"`   // warnings from the live state
+	Backup     string       `json:"backup"`     // file name of the newest ConfigMap backup, empty when there is none
+	Load       Load         `json:"load"`       // what a change could interrupt right now
+	BackupInfo BackupInfo   `json:"backupInfo"` // where the backups are, how many, and whether the next one fits
+	Proof      ProofInfo    `json:"proof"`      // whether rollback is proven on this machine
+	Monitor    bool         `json:"monitor"`    // true when Kubernetes is not reachable and only the GPU side is shown
+}
+
+// newToken creates a random secret for this run of the window
+func newToken() (string, error) {
+	// Reserve 16 random bytes
+	b := make([]byte, 16)
+	// Fill them from the system's secure random source
+	if _, err := rand.Read(b); err != nil {
+		// Without a secret the window must not start
+		return "", err
+	}
+	// Return the bytes as text
+	return hex.EncodeToString(b), nil
+}
+
+// localHost tells whether a request names this machine (blocks requests sent through foreign names)
+func localHost(host string) bool {
+	// Cut the port off
+	name, _, err := net.SplitHostPort(host)
+	// A host without a port is taken as it is
+	if err != nil {
+		// Use the whole text
+		name = host
+	}
+	// Only the local names are accepted
+	return name == "127.0.0.1" || name == "localhost" || name == "::1"
+}
+
+// writeJSON sends an answer to the page
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	// Say that the answer is JSON
+	w.Header().Set("Content-Type", "application/json")
+	// Tell the browser never to keep a copy
+	w.Header().Set("Cache-Control", "no-store")
+	// Send the status code
+	w.WriteHeader(status)
+	// Send the answer itself
+	json.NewEncoder(w).Encode(v)
+}
+
+// guard wraps every address of the window with the safety checks
+func (s *server) guard(changing bool, h http.HandlerFunc) http.HandlerFunc {
+	// Return the wrapped handler
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Refuse requests that do not name this machine
+		if !localHost(r.Host) {
+			// Answer "forbidden"
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "local access only"})
+			// Stop here
+			return
+		}
+		// Changing addresses need the POST method and the secret of our own page
+		if changing && (r.Method != http.MethodPost || r.Header.Get("X-OptiGPU-Token") != s.token) {
+			// Answer "forbidden"
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "request did not come from the opti-GPU window"})
+			// Stop here
+			return
+		}
+		// Limit the size of what the page may send
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		// Run the real handler
+		h(w, r)
+	}
+}
+
+// handleIndex serves the page with the secret placed inside it
+func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	// Only the start address serves the page
+	if r.URL.Path != "/" {
+		// Everything else does not exist
+		http.NotFound(w, r)
+		// Stop here
+		return
+	}
+	// Say that the answer is a web page
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Tell the browser never to keep a copy
+	w.Header().Set("Cache-Control", "no-store")
+	// Forbid other sites from showing this page inside a frame
+	w.Header().Set("X-Frame-Options", "DENY")
+	// Allow only content that comes from this page itself
+	w.Header().Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
+	// Send the page with the secret filled in
+	fmt.Fprint(w, strings.ReplaceAll(indexHTML, "{{TOKEN}}", s.token))
+}
+
+// installed tells whether the settings file exists
+func (s *server) installed() bool {
+	// Ask the file system
+	_, err := os.Stat(s.configPath)
+	// The file exists when there is no error
+	return err == nil
+}
+
+// handleState answers with the current picture (read-only)
+func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
+	// Take a copy of the settings
+	s.mu.Lock()
+	// Copy while holding the lock
+	cfg := s.cfg
+	// Release the lock at once so that reading never waits for a change
+	s.mu.Unlock()
+	// Fill the fixed part of the answer
+	a := stateAnswer{Version: version, Root: isRoot(), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}}
+	// Find the newest backup (only root can list the root-only folder); its name tells the page that a rollback is possible
+	if files, _ := filepath.Glob(filepath.Join(cfg.BackupDir, cfg.ConfigMapName+"-*.json")); len(files) > 0 {
+		// Sort the names so that the newest is last
+		sort.Strings(files)
+		// Keep only the file name
+		a.Backup = filepath.Base(files[len(files)-1])
+	}
+	// Describe the backups for the Undo section
+	a.BackupInfo = describeBackups(cfg)
+	a.Proof = describeProof(cfg)
+	// Read the live state
+	st, err := readState(cfg)
+	// A state that cannot be read is shown as an error text
+	if err != nil {
+		// Store the error text
+		a.Error = err.Error()
+		// Without Kubernetes the GPU side can still be shown: monitor mode
+		if errors.Is(err, errNoKubernetes) {
+			// Read the GPUs, the memory pool and the GPU processes
+			if mon, merr := readMonitor(cfg); merr == nil {
+				// Show them and tell the page that this is monitor mode
+				a.State, a.Monitor = mon, true
+				// The memory gauge needs the used share and the zone (the slot figures stay unused)
+				if res, berr := ComputeBudget(budgetInputFrom(cfg, mon)); berr == nil {
+					// Keep the memory figures
+					a.Budget = res
+				}
+			}
+		}
+		// Send what there is
+		writeJSON(w, http.StatusOK, a)
+		// Stop here
+		return
+	}
+	// Store the state
+	a.State = st
+	// Store the load picture (no waiting: the page refreshes every few seconds)
+	a.Load = loadFrom(cfg, st, maxUtil(st.Gpus))
+	// Combine settings and state
+	in := budgetInputFrom(cfg, st)
+	// Calculate the budget
+	res, err := ComputeBudget(in)
+	// A budget that cannot be calculated is shown as an error text
+	if err != nil {
+		// Store the error text
+		a.Error = err.Error()
+	} else {
+		// Store budget and warnings
+		a.Budget, a.Warnings = res, append(a.Warnings, stateWarnings(cfg, st, res)...)
+	}
+	// Send the answer
+	writeJSON(w, http.StatusOK, a)
+}
+
+// handleCompute answers with the share of GPU time of each pod (read-only, called every second by the page)
+func (s *server) handleCompute(w http.ResponseWriter, r *http.Request) {
+	// Take a copy of the settings
+	s.mu.Lock()
+	// Copy while holding the lock
+	cfg := s.cfg
+	// Release the lock at once
+	s.mu.Unlock()
+	// Tell the reader that the window is looking (starts it when needed)
+	sampler.touch(cfg)
+	// Read the shares per pod
+	shares, ok := podShares()
+	// Send them; ok=false makes the page show the whole-GPU figure instead
+	writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "shares": shares})
+}
+
+// handleInstallInfo answers with the prerequisites and the machine check (read-only)
+func (s *server) handleInstallInfo(w http.ResponseWriter, r *http.Request) {
+	// Take a copy of the settings
+	s.mu.Lock()
+	// Copy while holding the lock
+	cfg := s.cfg
+	// Release the lock
+	s.mu.Unlock()
+	// Run the machine check; the window itself holds the port, so that check is skipped
+	checks := runPreflight(cfg, true)
+	// Send prerequisites, checks and whether installing is possible
+	writeJSON(w, http.StatusOK, map[string]any{"notices": installNotices(cfg), "checks": checks, "pass": checksPass(checks), "root": isRoot(), "word": installWord})
+}
+
+// handleInstall installs after the typed word (changing)
+func (s *server) handleInstall(w http.ResponseWriter, r *http.Request) {
+	// Read what the page sent
+	var req struct {
+		Word string `json:"word"` // the word the user typed
+	}
+	// A request that cannot be read or carries the wrong word is refused
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Word != installWord {
+		// Answer "bad request"
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "type the word " + installWord + " to install"})
+		// Stop here
+		return
+	}
+	// Only one change at a time; refused while another change runs
+	if !s.busy.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "another change is running; wait until it finishes"})
+		// Stop here
+		return
+	}
+	// Release the change lock at the end
+	defer s.busy.Unlock()
+	// Protect the settings while they are read and written
+	s.mu.Lock()
+	// Release at the end
+	defer s.mu.Unlock()
+	// A machine below the minimum requirements is not installed
+	if !checksPass(runPreflight(s.cfg, true)) {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "this machine does not meet the minimum requirements; nothing was installed"})
+		// Stop here
+		return
+	}
+	// Do the installation
+	done, err := doInstall(s.cfg, s.configPath)
+	// Report a problem together with the steps that were done
+	if err != nil {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "done": done})
+		// Stop here
+		return
+	}
+	// Send the steps that were done
+	writeJSON(w, http.StatusOK, map[string]any{"done": done})
+}
+
+// handleSettings checks and saves new settings (changing)
+func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	// Only one change at a time; refused while another change runs
+	if !s.busy.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "another change is running; wait until it finishes"})
+		// Stop here
+		return
+	}
+	// Release the change lock at the end
+	defer s.busy.Unlock()
+	// Protect the settings while they are read and written
+	s.mu.Lock()
+	// Release at the end
+	defer s.mu.Unlock()
+	// Start from the current settings so that missing values keep their old value
+	cfg := s.cfg
+	// Prepare the reader for what the page sent
+	dec := json.NewDecoder(r.Body)
+	// Refuse unknown setting names
+	dec.DisallowUnknownFields()
+	// Read the new values over the current ones
+	if err := dec.Decode(&cfg); err != nil {
+		// Answer "bad request"
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "settings not understood: " + err.Error()})
+		// Stop here
+		return
+	}
+	// Check and save the settings file
+	if err := saveConfig(cfg, s.configPath); err != nil {
+		// Explain the usual reason
+		msg := err.Error()
+		// Without root the system folder cannot be written
+		if !isRoot() || errors.Is(err, os.ErrPermission) {
+			// Add the hint
+			msg += " (saving needs root: start the window with sudo)"
+		}
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": msg})
+		// Stop here
+		return
+	}
+	// Use the new settings from now on
+	s.cfg = cfg
+	// Confirm
+	writeJSON(w, http.StatusOK, map[string]string{"saved": s.configPath})
+}
+
+// handleApply runs apply mode after the typed word (changing)
+func (s *server) handleApply(w http.ResponseWriter, r *http.Request) {
+	// Read what the page sent
+	var req struct {
+		Word       string `json:"word"`       // the word the user typed
+		Replicas   int    `json:"replicas"`   // wanted number of slots
+		Rehearse   bool   `json:"rehearse"`   // true for a rollback rehearsal
+		AcceptLoad bool   `json:"acceptLoad"` // true when the user accepts that running work may be lost
+	}
+	// A request that cannot be read or carries the wrong word is refused
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Word != applyWord || req.Replicas < 1 {
+		// Answer "bad request"
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "type the word " + applyWord + " and give a number of slots"})
+		// Stop here
+		return
+	}
+	// Only one change at a time; a second request is refused at once instead of freezing the page
+	if !s.busy.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "another change is running; wait until it finishes"})
+		// Stop here
+		return
+	}
+	// Release the change lock at the end
+	defer s.busy.Unlock()
+	// Copy the settings for a moment only, so that the page keeps refreshing while the change runs
+	s.mu.Lock()
+	// Take the copy
+	cfg := s.cfg
+	// Release at once
+	s.mu.Unlock()
+	// Collect the log for the page
+	var buf bytes.Buffer
+	// Run the same apply mode as the command line
+	code := applyChange(cfg, req.Replicas, true, req.Rehearse, req.AcceptLoad, &buf)
+	// Send exit code and log
+	writeJSON(w, http.StatusOK, map[string]any{"code": code, "log": buf.String()})
+}
+
+// handleRollback restores the newest backup after the typed word (changing)
+func (s *server) handleRollback(w http.ResponseWriter, r *http.Request) {
+	// Read what the page sent
+	var req struct {
+		Word       string `json:"word"`       // the word the user typed
+		AcceptLoad bool   `json:"acceptLoad"` // true when the user accepts that running work may be lost
+	}
+	// A request that cannot be read or carries the wrong word is refused
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Word != rollbackWord {
+		// Answer "bad request"
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "type the word " + rollbackWord + " to restore"})
+		// Stop here
+		return
+	}
+	// Only one change at a time; a second request is refused at once instead of freezing the page
+	if !s.busy.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "another change is running; wait until it finishes"})
+		// Stop here
+		return
+	}
+	// Release the change lock at the end
+	defer s.busy.Unlock()
+	// Copy the settings for a moment only, so that the page keeps refreshing while the change runs
+	s.mu.Lock()
+	// Take the copy
+	cfg := s.cfg
+	// Release at once
+	s.mu.Unlock()
+	// Collect the log for the page
+	var buf bytes.Buffer
+	// Run the same rollback as the command line
+	code := rollbackLatest(cfg, req.AcceptLoad, &buf)
+	// Send exit code and log
+	writeJSON(w, http.StatusOK, map[string]any{"code": code, "log": buf.String()})
+}
+
+// handleLog answers with the last lines of the log file (read-only)
+func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
+	// Take the log path
+	s.mu.Lock()
+	// Copy while holding the lock
+	path := s.cfg.LogFile
+	// Release the lock
+	s.mu.Unlock()
+	// Read the log file
+	data, err := os.ReadFile(path)
+	// Explain a log that cannot be read
+	if err != nil {
+		// A missing file means no change was made yet
+		if errors.Is(err, os.ErrNotExist) {
+			// Say so
+			writeJSON(w, http.StatusOK, map[string]string{"log": "no changes logged yet"})
+			// Stop here
+			return
+		}
+		// Any other problem is usually missing permission
+		writeJSON(w, http.StatusOK, map[string]string{"log": "the log cannot be read without root: " + path})
+		// Stop here
+		return
+	}
+	// Split the log into lines
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	// Keep only the last 200 lines
+	if len(lines) > 200 {
+		// Cut the older lines off
+		lines = lines[len(lines)-200:]
+	}
+	// Send the lines
+	writeJSON(w, http.StatusOK, map[string]string{"log": strings.Join(lines, "\n")})
+}
+
+// routes connects every address of the window with its handler
+func (s *server) routes() http.Handler {
+	// Create the address table
+	mux := http.NewServeMux()
+	// The page itself
+	mux.HandleFunc("/", s.guard(false, s.handleIndex))
+	// Read-only: current picture
+	mux.HandleFunc("/api/state", s.guard(false, s.handleState))
+	// Read-only: share of GPU time per workload
+	mux.HandleFunc("/api/compute", s.guard(false, s.handleCompute))
+	// Read-only: prerequisites and machine check
+	mux.HandleFunc("/api/install-info", s.guard(false, s.handleInstallInfo))
+	// Read-only: change history
+	mux.HandleFunc("/api/log", s.guard(false, s.handleLog))
+	// Changing: install
+	mux.HandleFunc("/api/install", s.guard(true, s.handleInstall))
+	// Changing: save settings
+	mux.HandleFunc("/api/settings", s.guard(true, s.handleSettings))
+	// Changing: apply
+	mux.HandleFunc("/api/apply", s.guard(true, s.handleApply))
+	// Changing: rollback
+	mux.HandleFunc("/api/rollback", s.guard(true, s.handleRollback))
+	// Return the table
+	return mux
+}
+
+// runGUI starts the window and stays until the program is stopped with Ctrl+C
+func runGUI(cfg Config, configPath string) int {
+	// Check first that the port is free and suggest another one if not
+	if free, suggestion := portFree(cfg.ListenAddress); !free {
+		// Explain and stop without taking any port silently
+		fmt.Println(symbolFail + " " + cfg.ListenAddress + " is in use. Suggested free address: " + orDash(suggestion) + " (set listenAddress in the settings)")
+		// Report the refusal
+		return exitRefused
+	}
+	// Create the secret for this run
+	token, err := newToken()
+	// Without a secret the window must not start
+	if err != nil {
+		// Show the problem
+		fmt.Println(symbolFail + " cannot create the page secret: " + err.Error())
+		// Report the error
+		return exitError
+	}
+	// Prepare the server data
+	s := &server{cfg: cfg, configPath: configPath, token: token}
+	// Open the local port
+	ln, err := net.Listen("tcp", cfg.ListenAddress)
+	// A port that cannot be opened stops the window
+	if err != nil {
+		// Show the problem
+		fmt.Println(symbolFail + " cannot open " + cfg.ListenAddress + ": " + err.Error())
+		// Report the error
+		return exitError
+	}
+	// Tell the user where to look
+	fmt.Println("opti-GPU window: http://" + cfg.ListenAddress + "  (this machine only; stop with Ctrl+C)")
+	// Say whether changes are possible in this run
+	if isRoot() {
+		// Started with sudo
+		fmt.Println(symbolInfo + " running as root: install, settings and apply are possible in the window")
+	} else {
+		// Started as a normal user
+		fmt.Println(symbolInfo + " not root: the window is read-only. Start with sudo to install, save settings or apply")
+	}
+	// Ctrl+C must not cut a running change in half: the first press waits, a second press forces
+	stop := make(chan os.Signal, 2)
+	// Listen for Ctrl+C and for a stop request from the system
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	// Watch the signals in the background
+	go func() {
+		// Remember whether the user was already warned
+		warned := false
+		// Handle every signal
+		for range stop {
+			// No change running: stop at once
+			if s.busy.TryLock() {
+				// Say goodbye and end the program
+				fmt.Println("opti-GPU window stopped")
+				// End with success
+				os.Exit(exitOK)
+			}
+			// A change is running and the user pressed twice: stop anyway and say what that means
+			if warned {
+				// Warn about the possible half-done change
+				fmt.Println(symbolFail + " stopped during a change; check the state with: optiGPU report (newest backup is in " + cfg.BackupDir + ")")
+				// End with an error
+				os.Exit(exitError)
+			}
+			// First press during a change: explain and keep working
+			warned = true
+			// Tell the user what to do
+			fmt.Println(symbolInfo + " a change is running. Stopping now could leave it half done. Wait for it to finish; press Ctrl+C again only to force.")
+		}
+	}()
+	// Serve the page until the program is stopped
+	if err := http.Serve(ln, s.routes()); err != nil {
+		// Show why the server ended
+		fmt.Println(symbolFail + " window stopped: " + err.Error())
+		// Report the error
+		return exitError
+	}
+	// The server ended normally
+	return exitOK
+}
