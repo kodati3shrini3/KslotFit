@@ -118,6 +118,8 @@ func (f *fakeCluster) run(_ int, program string, args ...string) ([]byte, error)
 
 // setup wires the pretend cluster in and returns test settings
 func setup(t *testing.T, f *fakeCluster) Config {
+	// No load pin from an earlier test
+	resetSlotPins()
 	// Remember the real functions
 	oldRun, oldRead, oldRoot, oldPoll, oldSettle, oldLook, oldSample := runCmd, readFile, isRoot, pollInterval, settleUnit, lookPath, sampleUnit
 	// Put the real functions back when the test ends

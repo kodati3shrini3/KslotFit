@@ -16,6 +16,7 @@ import (
 	"path/filepath"     // filepath builds test paths
 	"strings"           // strings builds request bodies
 	"testing"           // testing is the Go unit test framework
+	"time"              // time gives the short waits of the close test
 )
 
 // newTestServer returns a window wired to a pretend cluster
@@ -269,5 +270,70 @@ func TestRefusedSettingsLeaveWindowUntouched(t *testing.T) {
 			// Report
 			t.Fatalf("after %s the window holds %v, want [39 21]", body, got)
 		}
+	}
+}
+
+// TestQuitClosesOnlyWhenIdle checks that the page can close the window program, but not in the middle of a change, and that it needs the page secret
+func TestQuitClosesOnlyWhenIdle(t *testing.T) {
+	// A short wait before the close
+	old := quitDelay
+	// Put it back
+	t.Cleanup(func() { quitDelay = old })
+	// Tiny
+	quitDelay = time.Millisecond
+	// The window
+	s, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 4})
+	// A channel tells that the close happened
+	closed := make(chan bool, 1)
+	// The stand-in for the real close
+	s.quit = func() { closed <- true }
+	// No secret, wrong method: refused, and nothing closes
+	if code, _ := call(h, "POST", "/api/quit", "127.0.0.1:8762", "", `{}`); code != 403 {
+		// Report
+		t.Fatalf("no secret: %d", code)
+	}
+	// GET
+	if code, _ := call(h, "GET", "/api/quit", "127.0.0.1:8762", "secret", ""); code != 403 {
+		// Report
+		t.Fatalf("GET: %d", code)
+	}
+	// A change is running: refused, the window stays
+	s.busy.Lock()
+	// Ask
+	if code, _ := call(h, "POST", "/api/quit", "127.0.0.1:8762", "secret", `{}`); code != 409 {
+		// Report
+		t.Fatalf("during a change: %d", code)
+	}
+	// Give the change lock back
+	s.busy.Unlock()
+	// A model job is running: refused too
+	s.modelRun.Lock()
+	// Ask
+	if code, _ := call(h, "POST", "/api/quit", "127.0.0.1:8762", "secret", `{}`); code != 409 {
+		// Report
+		t.Fatalf("during a model job: %d", code)
+	}
+	// Give the model lock back
+	s.modelRun.Unlock()
+	// Nothing closed so far
+	select {
+	case <-closed:
+		// Report
+		t.Fatal("the window closed although it was refused")
+	case <-time.After(30 * time.Millisecond):
+		// Fine
+	}
+	// Idle: it closes
+	if code, out := call(h, "POST", "/api/quit", "127.0.0.1:8762", "secret", `{}`); code != 200 || out["closing"] != true {
+		// Report
+		t.Fatalf("idle close: %d %v", code, out)
+	}
+	// The close happens
+	select {
+	case <-closed:
+		// As wanted
+	case <-time.After(2 * time.Second):
+		// Report
+		t.Fatal("the window did not close")
 	}
 }

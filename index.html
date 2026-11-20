@@ -125,6 +125,9 @@ pre { background:#2d3748; color:#e2e8f0; padding:10px; border-radius:6px; overfl
 button.loadbtn { border:1px solid var(--green); color:var(--text); background:#fff; }
 button.loadbtn.best { background:#d3ebdc; color:#1f5a38; font-weight:600; }
 button.unloadbtn { border:1px solid var(--red); color:var(--text); background:#fff; }
+button.closebtn { margin-left:10px; padding:6px 14px; border:1px solid #e3b4af; border-radius:6px; background:#fbeceb; color:#a8352e; font-weight:600; cursor:pointer; }
+button.closebtn:hover { background:#f6d9d6; border-color:#d89b95; }
+button.closebtn:focus-visible { outline:3px solid #f1c4c0; outline-offset:2px; }
 .spin { display:inline-block; width:11px; height:11px; border:2px solid #cbd5e1; border-top-color:var(--blue); border-radius:50%; animation:optispin 0.9s linear infinite; vertical-align:middle; margin:0 5px 0 8px; }
 @keyframes optispin { to { transform:rotate(360deg); } }
 .statemark { font-size:0.78rem; font-weight:600; white-space:nowrap; }
@@ -207,6 +210,8 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
   <span class="badge" id="inst"></span>
   <!-- Text size switch: M (medium) or L (large, 24 percent larger) -->
   <div class="sizes" title="Text size"><button type="button" id="sizeM" class="on">M</button><button type="button" id="sizeL">L</button></div>
+  <!-- Closes the opti-GPU window program (no model or slot is touched) -->
+  <button class="closebtn" id="quitbtn" type="button" title="Close opti-GPU: leave the models running, or unload some first. Restart with the desktop icon or: sudo optiGPU gui">Close opti-GPU</button>
   <!-- Opens the install dialog again; shown only while opti-GPU is not installed -->
   <button class="plain" id="reinst" type="button" hidden>Show install dialog</button>
 </header>
@@ -350,6 +355,27 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
   <label class="row" style="grid-template-columns:230px 1fr"><span id="mwordlabel"></span><input type="text" id="mword" autocomplete="off"></label>
   <div id="mmsg" class="msg"></div>
   <div class="buttons"><button class="plain" id="mcancel" type="button">Cancel</button><button class="act" id="mok" type="button" disabled>OK</button></div>
+</dialog>
+
+<!-- Stop vLLM dialog: choose the models, optionally close the window afterwards, type the word -->
+<dialog id="sdlg">
+  <h2 id="stitle">Stop vLLM</h2>
+  <!-- Close mode: leave the models running, or unload some and close -->
+  <div id="srad" hidden style="margin:0 0 8px">
+    <label style="display:block;margin:4px 0"><input type="radio" name="smode" value="leave" checked> <span id="sleavetxt"><b>Leave the vLLMs running</b> and close only opti-GPU</span></label>
+    <label id="sunloadrow" style="display:block;margin:4px 0"><input type="radio" name="smode" value="unload" id="smodeunload"> <b>Unload vLLMs</b> (choose below), then close opti-GPU</label>
+    <div id="snomodel" class="msg info" hidden style="margin:2px 0 0 22px">No vLLM is running now, so there is nothing to unload.</div>
+  </div>
+  <div id="sbody">
+    <div class="msg info">Choose the models to unload. Their memory is given back. Requests that are being answered are cut off.</div>
+    <label style="display:block;margin:8px 0;font-weight:600"><input type="checkbox" id="sall" checked> Select all (unload all models)</label>
+    <div id="slist" style="margin:0 0 8px 18px"></div>
+    <label id="sclosebox" style="display:block;margin:8px 0"><input type="checkbox" id="sclose" checked> Close the window afterwards (only when every chosen model has stopped)</label>
+    <label class="row" style="grid-template-columns:230px 1fr"><span>Type <b>unload</b> to continue</span><input type="text" id="sword" autocomplete="off" placeholder="type: unload"></label>
+  </div>
+  <div id="srestart" class="msg info" hidden>To start opti-GPU again: use the desktop icon, or run <b>sudo optiGPU gui</b> in a terminal. Running models and the slots stay as they are unless you chose to unload them.</div>
+  <div id="smsg" class="msg"></div>
+  <div class="buttons"><button class="plain" id="scancel" type="button">Cancel</button><button class="act" id="sok" type="button" disabled>OK</button></div>
 </dialog>
 
 <script>
@@ -719,6 +745,8 @@ function updateShares() {
 }
 // Ask for the shares every second, only while the Performance tab is in view
 async function pollShares() {
+  // Closed from the page: nothing to poll
+  if (closedByUser) return;
   // The tab that is open now
   const on = document.querySelector("nav button.on");
   // Skip when the page is hidden or another tab is open
@@ -781,7 +809,7 @@ function drawPlan(a) {
   // One table line per row
   rows.forEach(r => {
     // The slice number is its place in the size order (largest first, the rest included); a workload that no slice holds is "extra"
-    const slot = r.Slice > 0 ? "Slice " + r.Slice : "extra";
+    const slot = r.Slice > 0 ? "Slice " + r.Slice + (r.Rest ? " (the rest)" : "") : "extra";
     // The name by kind
     const who = r.Kind === "running" ? r.Name + " (running)" : r.Kind === "planned" ? "planned workload" : "the rest (remainder)";
     // Planned size and measured memory, with dashes when not known
@@ -832,7 +860,7 @@ function stateMark(a, m) {
   // No model, no sign
   if (!m) return null;
   // A job of this model is running now: say what it does
-  const j = a.job && a.job.state === "running" && a.job.model === m.name ? a.job : null;
+  const j = a.job && a.job.state === "running" && (a.job.model === m.name || (a.job.models || []).includes(m.name)) ? a.job : null;
   // Loading: pod wanted but not ready yet (or a load job is running)
   if (m.state === "starting" || (j && j.action === "load")) { const x = el("span", "statemark busy"); x.append(el("i", "spin"), "loading\u2026"); x.title = "The model is loading its weights; this can take several minutes. Unload is possible when it is ready."; return x; }
   // Unloading: a stop job is running
@@ -871,7 +899,7 @@ function slotInfo(a) {
 }
 // How a free box is marked: "best" (closest match for a model: subtle green fill), "fit" (only a larger match: green border) or "" (nothing fits)
 // The name of a box: its fixed number, "the rest" for the last one, "extra" for a workload that no box holds
-const boxName = si => si.no > 0 ? "Slice " + si.no + (si.row.Kind === "remainder" ? " (the rest)" : "") : "Extra";
+const boxName = si => si.no > 0 ? "Slice " + si.no + (si.row.Kind === "remainder" || si.row.Rest ? " (the rest)" : "") : "Extra";
 const boxKind = si => si.best.length ? "best" : si.fits.length ? "fit" : "";
 // The one button of a slot: Unload for a running model, Load for a free box with a fitting model (grey when nothing fits)
 function slotButton(a, si) {
@@ -894,6 +922,9 @@ function drawModels(a) {
   if (a.modelsErr) { box.append(el("div", "msg info", "Models are not listed: " + a.modelsErr)); }
   else if (!(a.models || []).length) box.append(el("div", "msg info", "No vLLM models found (selector: " + a.config.vllmSelector + ")."));
   else {
+    // The Stop vLLM button: unload several models at once, optionally closing the window
+    const on = a.models.filter(m => m.state !== "stopped").length, sb = el("button", "plain unloadbtn", "Stop vLLM..."); sb.type = "button"; sb.style.cssText = "margin:0 0 6px;padding:3px 12px";
+    sb.disabled = !modelsOpen(a) || !on; sb.title = !modelsOpen(a) ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the opti-GPU icon again and choose administrator") : !on ? "no model is running" : "Unload all models, or choose which ones, and close the window afterwards"; sb.onclick = () => openStopDialog("stop"); box.append(sb);
     const tb = el("table"); tb.innerHTML = "<tr><th>Model</th><th>State</th><th>Memory setting</th><th>Needs</th><th>Action</th></tr>";
     a.models.forEach(m => { const tr = el("tr"); [m.name, m.state, m.setting > 0 ? m.setting.toFixed(2) : "unknown", m.needGiB > 0 ? n1(m.needGiB) + " GiB" : "unknown"].forEach(v => tr.append(el("td", "", v))); const td = el("td"); td.append(m.state === "stopped" ? modelBtn(a, "load", m.name) : modelBtn(a, "unload", m.name)); const mk2 = stateMark(a, m); if (mk2) td.append(mk2); tr.append(td); tb.append(tr); });
     box.append(tb);
@@ -903,7 +934,9 @@ function drawModels(a) {
   if (!j) { jl.textContent = ""; jl.className = "msg"; jd.hidden = true; return; }
   const word = j.action === "load" ? "Loading" : "Unloading", last1 = j.lines.length ? j.lines[j.lines.length - 1] : "";
   jl.className = "msg " + (j.state === "running" ? "info" : j.state === "done" ? "pass" : "fail");
-  jl.textContent = j.state === "running" ? word + " " + j.model + " (since " + j.started + "): " + last1 : j.state === "done" ? (j.action === "load" ? "Loaded " : "Unloaded ") + j.model + " at " + j.ended : (j.action === "load" ? "Load" : "Unload") + " of " + j.model + " did not finish: see the log";
+  const many = (j.models || []).length > 1, what = many ? j.models.length + " models" : j.model, close = j.closing ? " The window closes when all have stopped." : "";
+  if (j.state === "done" && j.closing) { jl.textContent = "Stopped " + what + " at " + j.ended + ". The window closes in a few seconds: you can close this browser tab. To start it again use the desktop icon, or run: sudo optiGPU gui"; jd.hidden = false; $("joblog").textContent = j.lines.join("\n"); return; }
+  jl.textContent = j.state === "running" ? word + " " + (many ? j.model + " (" + what + " chosen)" : j.model) + " (since " + j.started + "): " + last1 + close : j.state === "done" ? (j.action === "load" ? "Loaded " : "Unloaded ") + what + " at " + j.ended : (j.action === "load" ? "Load" : "Unload") + " of " + what + " did not finish: see the log";
   jd.hidden = false; $("joblog").textContent = j.lines.join("\n");
 }
 // Open the Load / Unload dialog: fetch the checks first, nothing changes until the word is typed
@@ -938,6 +971,73 @@ $("mok").onclick = async () => {
   try { r = await api("/api/model-" + mdAction, { word: $("mword").value, name: mdName }); } catch (e) { $("mmsg").className = "msg fail"; $("mmsg").textContent = "opti-GPU is not answering"; return; }
   if (r.error) { $("mmsg").className = "msg fail"; $("mmsg").textContent = r.error; return; }
   $("mdlg").close(); refresh();
+};
+// Stop vLLM / Close opti-GPU: one dialog. Mode "stop" unloads chosen models (and may close afterwards); mode "close" either leaves the models running or unloads chosen ones, then closes
+let stopModels = [], stopMode = "stop";
+// The page after the window program has closed itself
+let closedByUser = false;
+function showClosed(text) {
+  closedByUser = true; document.body.replaceChildren(el("div", "msg pass", text));
+  document.body.firstChild.style.cssText = "margin:40px auto;max-width:36rem;font-size:1.1rem";
+}
+// Does the dialog unload models now? (stop mode always; close mode only when the second option is chosen)
+const stopUnloads = () => stopMode === "stop" || $("smodeunload").checked;
+// Is the dialog ready to go on?
+function stopReady() { return !stopUnloads() || ($("sword").value === "unload" && !!document.querySelector("#slist input:checked")); }
+// Show what belongs to the chosen mode and option
+function stopUi() {
+  const close = stopMode === "close"; $("stitle").textContent = close ? "Close opti-GPU" : "Stop vLLM"; $("srad").hidden = !close;
+  $("sbody").hidden = !stopUnloads(); $("sclosebox").hidden = close;
+  $("srestart").hidden = !(close || $("sclose").checked); $("sok").disabled = !stopReady(); $("sok").textContent = close ? ($("smodeunload").checked ? "Unload and close" : "Close opti-GPU") : "Stop vLLM";
+}
+// Open the dialog with one tick box per model that is on
+async function openStopDialog(mode) {
+  stopMode = mode; stopModels = ((last && last.models) || []).filter(m => m.state !== "stopped");
+  // Stop mode with nothing running: nothing to do
+  if (mode === "stop" && !stopModels.length) return;
+  // Build the list (all ticked); the busy warning of each model is added when its check arrives
+  const list = $("slist"); list.replaceChildren(); $("sall").checked = true; $("sclose").checked = true; $("sword").value = ""; $("smsg").className = "msg"; $("smsg").textContent = "";
+  document.querySelector('input[name="smode"][value="leave"]').checked = true;
+  // The unload option needs a running model
+  // With a model running there are two options; without one there is a single option, because there is nothing to leave running or to unload
+  const some = stopModels.length > 0; $("smodeunload").disabled = !some; $("sunloadrow").hidden = !some; $("snomodel").hidden = true;
+  $("sleavetxt").innerHTML = some ? "<b>Leave the vLLMs running</b> and close only opti-GPU" : "<b>Close opti-GPU</b> (no vLLM is running, nothing to unload)";
+  stopModels.forEach(m => {
+    const row = el("label"); row.style.cssText = "display:block;margin:3px 0"; const cb = el("input"); cb.type = "checkbox"; cb.checked = true; cb.value = m.name;
+    // One tick changes the select-all box and the OK button
+    cb.onchange = () => { $("sall").checked = [...list.querySelectorAll("input")].every(x => x.checked); stopUi(); };
+    const note = el("small", "", " checking requests\u2026"); note.style.color = "var(--muted)"; note.dataset.name = m.name;
+    // The slice the model holds, from the live plan (the same name as in the cards and the table)
+    const pr = ((last && last.budget && last.budget.Plan) || []).find(r => r.Kind === "running" && String(r.Name).split("/")[0] === m.name && r.Slice > 0), where = pr ? "Slice " + pr.Slice + (pr.Rest ? " (the rest)" : "") + ": " : "";
+    row.append(cb, " " + where + m.name + " (" + m.state + ", needs " + n1(m.needGiB) + " GiB)", note); list.append(row);
+  });
+  stopUi(); $("sdlg").showModal();
+  // The requests being answered per model (read only)
+  for (const m of stopModels) {
+    let r; try { r = await api("/api/model-check?action=unload&name=" + encodeURIComponent(m.name)); } catch (e) { r = null; }
+    const note = list.querySelector('small[data-name="' + m.name + '"]'); if (!note) continue;
+    const q = r && r.checks ? r.checks.find(c => c.name === "Requests being answered") : null;
+    note.textContent = q ? " \u2014 " + q.detail : ""; note.style.color = q && q.status === "warn" ? "#b7791f" : "var(--muted)";
+  }
+}
+// The two options, select all, the close tick and the word all change what the OK button does
+document.querySelectorAll('input[name="smode"]').forEach(x => { x.onchange = stopUi; });
+$("sall").onchange = () => { document.querySelectorAll("#slist input").forEach(x => { x.checked = $("sall").checked; }); stopUi(); };
+$("sclose").onchange = stopUi; $("sword").oninput = stopUi;
+$("scancel").onclick = () => $("sdlg").close();
+$("sok").onclick = async () => {
+  $("sok").disabled = true; let r;
+  // Close only: nothing in the cluster changes
+  if (!stopUnloads()) {
+    try { r = await api("/api/quit", {}); } catch (e) { $("smsg").className = "msg fail"; $("smsg").textContent = "opti-GPU is not answering"; return; }
+    if (r.error) { $("smsg").className = "msg fail"; $("smsg").textContent = r.error; $("sok").disabled = false; return; }
+    $("sdlg").close(); showClosed("opti-GPU is closed. Models and slots were not changed. You can close this browser tab. To start it again use the desktop icon, or run: sudo optiGPU gui"); return;
+  }
+  // Unload the chosen models, and close afterwards when asked (always in close mode)
+  const names = [...document.querySelectorAll("#slist input:checked")].map(x => x.value);
+  try { r = await api("/api/model-stop", { word: $("sword").value, names: names, close: stopMode === "close" || $("sclose").checked }); } catch (e) { $("smsg").className = "msg fail"; $("smsg").textContent = "opti-GPU is not answering"; return; }
+  if (r.error) { $("smsg").className = "msg fail"; $("smsg").textContent = r.error; $("sok").disabled = false; return; }
+  $("sdlg").close(); refresh();
 };
 // Fill the plannedGiB setting from the running workloads (rounded up to 0.1 GiB), then open Settings to review and save
 $("fillplan").onclick = () => {
@@ -1109,7 +1209,7 @@ function attachPlanGrid(row, inp, pen) {
     // The boxes that hold a workload now (from the plan of the saved sizes): position to workload
     const used = {}; (a.budget.Plan || []).forEach(r => { if (r.Kind === "running" && r.Box > 0) used[r.Box] = String(r.Name).split("/")[0]; });
     // The rest slice of the saved plan: its size is calculated from what is left
-    const rest = (a.budget.Plan || []).find(r => r.Kind === "remainder") || null, restText = rest && rest.Fits ? n1(rest.PlannedGiB) + " GiB" : "too small to use";
+    const rest = (a.budget.Plan || []).find(r => r.Kind === "remainder" || r.Rest) || null, restText = !rest ? "too small to use" : rest.Kind === "running" ? n1(rest.PlannedGiB) + " GiB, in use by " + String(rest.Name).split("/")[0] : rest.Fits ? n1(rest.PlannedGiB) + " GiB" : "too small to use";
     // Draw again only when the structure changed (a new picture arrives every few seconds); the size of the rest only gets new text
     const now = [bx.length, ver, a.state.Replicas, inp.disabled, JSON.stringify(used)].join("|");
     if (now === sig) { if (restSize) restSize.textContent = restText; return; } sig = now;
@@ -1196,7 +1296,7 @@ function drawPlanHelp(help, a) {
   // One line per slice
   rows.forEach(r => {
     // The name: its number, and who holds it when it runs
-    const num = r.Slice > 0 ? "Slice " + r.Slice : "Extra", name = r.Kind === "running" ? num + ": " + r.Name.split("/")[0].slice(0, 24) : r.Kind === "remainder" ? num + ": the rest" : num;
+    const num = r.Slice > 0 ? "Slice " + r.Slice : "Extra", name = r.Kind === "running" ? num + (r.Rest ? " (the rest)" : "") + ": " + r.Name.split("/")[0].slice(0, 24) : r.Kind === "remainder" ? num + ": the rest" : num;
     // The size: the typed size, or what a workload that no slice holds measures
     const size = r.Kind === "remainder" ? (r.Fits ? gib(r.PlannedGiB) : "\u2013") : gib(r.PlannedGiB > 0 ? r.PlannedGiB : r.MeasuredGiB);
     // What it takes from the room
@@ -1385,8 +1485,10 @@ $("rbcancel").onclick = () => { $("rbconfirm").hidden = true; $("rbword").value 
 
 // Read the picture and the log and draw them
 async function refresh() {
+  // Closed from the page: nothing more to draw
+  if (closedByUser) return;
   // Ask for the current picture
-  try { last = await api("/api/state"); } catch (e) { $("err").hidden = false; $("err").textContent = "opti-GPU is not answering (was it stopped?)"; return; }
+  try { last = await api("/api/state"); } catch (e) { $("err").hidden = false; $("err").textContent = (last && last.job && last.job.closing) ? "opti-GPU has closed as you asked. You can close this browser tab. To start it again use the desktop icon, or run: sudo optiGPU gui" : "opti-GPU is not answering (was it stopped?)"; return; }
   // Draw the tabs
   drawPerf(last); drawState(last); drawModels(last); if (planGridRedraw) planGridRedraw(last);
   // Build the settings form the first time
@@ -1435,7 +1537,7 @@ $("chgok").onclick = async () => {
   // Show a problem inside the dialog
   if (r.error) { $("chgmsg").className = "msg fail"; $("chgmsg").textContent = r.error; $("chgok").disabled = false; return; }
   // Close the dialog, show the result and rebuild the locked form from the saved values
-  $("chgdlg").close(); $("setmsg").className = "msg pass"; $("setmsg").textContent = "saved to " + r.saved; formBuilt = false; refresh();
+  $("chgdlg").close(); $("setmsg").className = r.warning ? "msg warn" : "msg pass"; $("setmsg").textContent = "saved to " + r.saved + (r.warning ? " (" + r.warning + ")" : ""); formBuilt = false; refresh();
 };
 
 // Apply a change
@@ -1513,6 +1615,8 @@ $("ok").onclick = async () => {
 };
 
 // Start: draw once, then refresh in the rhythm from the settings
+// The header button opens the close dialog; the Models button opens the stop dialog
+$("quitbtn").onclick = () => openStopDialog("close");
 refresh().then(() => setInterval(refresh, 1000 * Math.max(2, (last && last.config.refreshSeconds) || 5)));
 // Second-by-second shares of GPU time per workload
 setInterval(pollShares, 1000);

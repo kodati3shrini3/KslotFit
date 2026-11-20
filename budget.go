@@ -29,6 +29,8 @@ type RunningPod struct {
 	Name    string  // namespace/name of the pod
 	GiB     float64 // GPU memory measured for it now
 	NeedGiB float64 // memory its model asks for by its own setting (0 when unknown); it decides the box, so a model never hops to another box
+	Loading bool    // true while its model is still starting: it may still grow up to its need
+	PinBox  int     // the slice (typed sizes in order, the rest last) that its model was given when the load was started; 0 when none. A pinned workload keeps that slice, so the layout does not change while memory moves
 }
 
 // PlanRow is one line of the plan: a running workload, a planned workload or the remainder
@@ -44,6 +46,7 @@ type PlanRow struct {
 	LeftGiB     float64 // free memory left after this row (what the helper in Settings shows while typing)
 	Box         int     // position of the size in plannedGiB (the rest has the next position; 0 for a running workload that no box holds); used inside the program and by the settings boxes
 	Slice       int     // the number shown to the user: the typed splits in order, the rest last (0 for a running workload that no slice holds)
+	Rest        bool    // true for a running workload that sits in the rest slice (the last split)
 }
 
 // BudgetInput holds every number the budget needs; all come from settings or live readings
@@ -64,6 +67,7 @@ type BudgetInput struct {
 	CurrentReplicas int          // number of slots configured right now in the ConfigMap
 	Ceiling         int          // highest number of slots the user allows; 0 means automatic (the system decides)
 	HardMax         int          // upper limit of the calculated ceiling (setting)
+	RoomGiB         float64      // the whole room (free memory plus what the running workloads hold) fixed when a model load was started; 0 means use the live figures. While a model loads, free memory drops by more than the model's measured memory, so the live figure would shrink the rest and make the model hop to another slice
 	Layout          bool         // true: plan the whole layout (running boxes count with their full size) instead of what is free right now; used by the helper in Settings
 }
 
@@ -211,45 +215,148 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 	}
 	// The memory that decides the box of a running workload: its model's own need when known, else what is measured
 	key := func(r RunningPod) float64 { return math.Max(r.GiB, r.NeedGiB) }
+	// The memory that decides which slice a workload fits: its model's own need when known (measured memory can pass the setting by a little overhead while a model loads, which must never move it to another slice), else what is measured
+	fit := func(r RunningPod) float64 {
+		// The model's own need
+		if r.NeedGiB > 0 {
+			// Use it
+			return r.NeedGiB
+		}
+		// Else what is measured
+		return r.GiB
+	}
 	// The room at the start, for the cumulative figures in the end
 	start := rem
 	// Running workloads in order of size, biggest first, so that each takes the smallest planned size that holds it
 	running := append([]RunningPod(nil), in.Running...)
 	// Sort them
 	sort.SliceStable(running, func(i, j int) bool { return key(running[i]) > key(running[j]) })
-	// Which planned sizes are taken by a running workload
-	taken := make([]bool, len(in.Planned))
-	// One row per running workload
-	for _, r := range running {
-		// Find the smallest free planned size that is at least as big as the measured memory
+	// The sizes a running workload may take: the typed sizes, and the rest (the last split) as one more size, so that a model can sit in the rest like in any other slice
+	cand := append([]float64(nil), in.Planned...)
+	// The position of the rest among the sizes (-1 when there is none)
+	restIdx := -1
+	// The rest exists only when sizes are typed
+	if len(in.Planned) > 0 {
+		// The whole room: what is free plus what the running workloads hold (a workload holds at least what its model asks for: the figure of the card can be lower, because model weights also sit in cached memory that stays used)
+		room := out.FreeGiB
+		// Add what they hold
+		for _, r := range in.Running {
+			// Only workloads that show memory
+			if r.GiB > 0 {
+				// The larger of the measured and the asked memory
+				room += key(r)
+			}
+		}
+		// A load in progress keeps the room it started with, so that the slices do not change while it loads
+		if in.RoomGiB > 0 {
+			// Use the fixed room
+			room = in.RoomGiB
+		}
+		// Take every typed size with its margin, and the margin of the rest itself
+		for _, p := range in.Planned {
+			// One typed size
+			room -= p + in.MarginGiB
+		}
+		// The size of the rest slice
+		room -= in.MarginGiB
+		// What a workload pinned to the rest asks for: the rest stays, however small the leftover has become
+		pinned := 0.0
+		// Look at the running workloads
+		for _, r := range running {
+			// Pinned to the position after the typed sizes
+			if r.PinBox == len(in.Planned)+1 {
+				// Keep the biggest
+				pinned = math.Max(pinned, key(r))
+			}
+		}
+		// The rest counts when it is big enough to be useful, or when a workload sits in it
+		if room >= minRemainderGiB || pinned > 0 {
+			// One more size at the end
+			cand, restIdx = append(cand, math.Max(room, pinned)), len(in.Planned)
+		}
+	}
+	// Which sizes are taken by a running workload
+	taken := make([]bool, len(cand))
+	// The size each running workload gets (-1 when none)
+	slot := make([]int, len(running))
+	// Start with none
+	for i := range slot {
+		// Not matched yet
+		slot[i] = -1
+	}
+	// Step 1: a workload keeps the slice it was given when its load was started
+	for i, r := range running {
+		// The pinned position as an index
+		idx := r.PinBox - 1
+		// A pin that is not valid any more (sizes were changed, or the slice is taken) is ignored
+		if len(in.Planned) == 0 || idx < 0 || idx >= len(cand) || taken[idx] {
+			// Next workload
+			continue
+		}
+		// A typed slice must still be big enough (the rest is elastic)
+		if idx != restIdx && cand[idx] < fit(r)-1e-9 {
+			// Next workload
+			continue
+		}
+		// Keep the slice
+		slot[i], taken[idx] = idx, true
+	}
+	// Step 2: the others take the smallest free size that holds them (biggest workload first)
+	for i, r := range running {
+		// Already placed
+		if slot[i] >= 0 {
+			// Next workload
+			continue
+		}
+		// Find the smallest free size that is at least as big as the workload
 		best := -1
-		// Look at every planned size
-		for i, p := range in.Planned {
+		// Look at every size
+		for k, p := range cand {
 			// Skip sizes already taken and sizes that are too small
-			if taken[i] || p < key(r) {
+			if taken[k] || p < fit(r)-1e-9 {
 				// Next size
 				continue
 			}
-			// Keep the smallest one that holds the workload
-			if best < 0 || p < in.Planned[best] {
+			// Keep the smallest one that holds the workload (the first of equal sizes)
+			if best < 0 || p < cand[best] {
 				// A better match
-				best = i
+				best = k
 			}
 		}
+		// Keep the match
+		if best >= 0 {
+			// Take it
+			slot[i], taken[best] = best, true
+		}
+	}
+	// One row per running workload
+	for i, r := range running {
+		// The size it got
+		best := slot[i]
 		// The row of this running workload
 		row := PlanRow{Kind: "running", Name: r.Name, MeasuredGiB: r.GiB, MarginGiB: in.MarginGiB, Fits: true}
 		// A matched size: the room it may still grow into, plus the margin, stays free
 		if best >= 0 {
-			// Take the planned size
-			taken[best] = true
 			// Remember it for the page
-			row.PlannedGiB, row.Box = in.Planned[best], best+1
+			row.PlannedGiB, row.Box, row.Rest = cand[best], best+1, best == restIdx
 			// Headroom = planned size minus measured memory, plus the margin; the layout view counts the full box
-			row.NeedGiB = in.Planned[best] - r.GiB + in.MarginGiB
+			row.NeedGiB = cand[best] - r.GiB + in.MarginGiB
+			// The rest is the leftover memory itself, so a model in it holds back no more than the margin, plus what it still has to grow while it loads
+			if best == restIdx {
+				// What a loading model still grows (nothing once it is ready)
+				grow := 0.0
+				// Only while loading
+				if r.Loading {
+					// Up to its own need
+					grow = math.Max(0, key(r)-r.GiB)
+				}
+				// Growth and margin
+				row.NeedGiB = grow + in.MarginGiB
+			}
 			// The layout view
 			if in.Layout {
 				// The whole box and its margin
-				row.NeedGiB = in.Planned[best] + in.MarginGiB
+				row.NeedGiB = cand[best] + in.MarginGiB
 			}
 		} else {
 			// No planned size holds it: only the margin stays free
@@ -319,6 +426,11 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 		// Keep the row
 		out.Plan = append(out.Plan, row)
 	}
+	// A running workload sits in the rest slice: the rest is in use, so there is no free remainder to show
+	if restIdx >= 0 && taken[restIdx] {
+		// Keep the order and the numbers, and hand back the count
+		return finishPlan(in, out, start, added)
+	}
 	// The last slot is what is left, with its margin taken off
 	size := rem - in.MarginGiB
 	// The row of the remainder
@@ -337,6 +449,12 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 	}
 	// Keep the row
 	out.Plan = append(out.Plan, row)
+	// Order, number and cumulative figures
+	return finishPlan(in, out, start, added)
+}
+
+// finishPlan puts the rows in slice order, numbers them and works out the memory left after each row
+func finishPlan(in BudgetInput, out *BudgetResult, start float64, added int) int {
 	// Show the rows in slice order: the typed splits in their order, and the rest always last (it is the last split, never an extra one)
 	group := func(r PlanRow) int {
 		// A running workload that no slice holds has no number: it comes first when no sizes were typed, else last
