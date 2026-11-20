@@ -400,6 +400,8 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	// Start from the current settings so that missing values keep their old value
 	cfg := s.cfg
+	// The list of sizes is a slice, so the copy would share its memory with the running window: a refused request would overwrite the window's own sizes while being read. Take a private copy.
+	cfg.PlannedGiB = append([]float64{}, s.cfg.PlannedGiB...)
 	// Prepare the reader for what the page sent
 	dec := json.NewDecoder(r.Body)
 	// Refuse unknown setting names

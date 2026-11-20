@@ -247,3 +247,27 @@ func TestWindowAnswersWhileAChangeRuns(t *testing.T) {
 		t.Fatalf("second change was not refused: %d %v", code, out)
 	}
 }
+
+// TestRefusedSettingsLeaveWindowUntouched checks that a refused settings request changes nothing in the running window
+// (found by regress_safety.sh on the DGX: a refused list of sizes was written into the window's own list)
+func TestRefusedSettingsLeaveWindowUntouched(t *testing.T) {
+	// A window with two saved sizes
+	s, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 4})
+	// The saved sizes
+	s.cfg.PlannedGiB = []float64{39, 21}
+	// Requests that are refused after the list was read
+	for _, body := range []string{`{"plannedGiB":[0]}`, `{"plannedGiB":[5,0]}`, `{"plannedGiB":[7,9],"reserveGiB":-1}`, `{"plannedGiB":[3,4],"marginGiB":9}`} {
+		// Send it with the page secret
+		code, _ := call(h, "POST", "/api/settings", "127.0.0.1:8762", "secret", body)
+		// It must be refused
+		if code != 409 {
+			// Report
+			t.Fatalf("%s: HTTP %d, want 409", body, code)
+		}
+		// The window keeps its sizes
+		if got := s.cfg.PlannedGiB; len(got) != 2 || got[0] != 39 || got[1] != 21 {
+			// Report
+			t.Fatalf("after %s the window holds %v, want [39 21]", body, got)
+		}
+	}
+}
