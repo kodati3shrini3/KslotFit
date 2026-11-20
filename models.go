@@ -399,6 +399,14 @@ func newestPodLine(cfg Config, m Model) string {
 	return s
 }
 
+// zeroCount tells whether a metric value means "none": vLLM prints idle counts as 0.0, the scripts as 0
+func zeroCount(v string) bool {
+	// Read the number
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	// Anything that is not a number is not "none"
+	return err == nil && f == 0
+}
+
 // requestCounts reads the running and waiting requests of a model from its metrics ("unknown" when unreadable)
 func requestCounts(cfg Config, m Model) (string, string) {
 	// The cluster address of the model's service
@@ -449,15 +457,17 @@ type ModelCheck struct {
 	Status string `json:"status"` // ok, warn, fail or info
 }
 
-// bestBox returns the size of the smallest free planned box that holds a model (0 when none)
-func bestBox(plan []PlanRow, need float64) float64 {
+// bestSlice finds the smallest free slice that holds a model (false when none)
+func bestSlice(plan []PlanRow, need float64) (PlanRow, bool) {
+	// The best row so far
+	var best PlanRow
+	// Whether there is one
+	found := false
 	// Nothing to compare without a need
 	if need <= 0 {
 		// Unknown
-		return 0
+		return best, false
 	}
-	// Smallest box so far
-	best := 0.0
 	// Look at the planned rows that fit and at the remainder
 	for _, r := range plan {
 		// Running rows are taken already
@@ -465,14 +475,35 @@ func bestBox(plan []PlanRow, need float64) float64 {
 			// Next
 			continue
 		}
-		// Keep the smallest one
-		if best == 0 || r.PlannedGiB < best {
-			// A better box
-			best = r.PlannedGiB
+		// Keep the smallest one (the first of equal sizes)
+		if !found || r.PlannedGiB < best.PlannedGiB {
+			// A better slice
+			best, found = r, true
 		}
 	}
-	// The box
-	return best
+	// The slice
+	return best, found
+}
+
+// bestBox returns the size of the smallest free planned box that holds a model (0 when none)
+func bestBox(plan []PlanRow, need float64) float64 {
+	// Same search, only the size is wanted
+	r, _ := bestSlice(plan, need)
+	// The size
+	return r.PlannedGiB
+}
+
+// sliceLabel is the name of a slice for the user: "Slice 2 (the rest)"
+func sliceLabel(r PlanRow) string {
+	// The number
+	label := fmt.Sprintf("Slice %d", r.Slice)
+	// The rest is the last split
+	if r.Kind == "remainder" || r.Rest {
+		// Say so
+		label += " (the rest)"
+	}
+	// The name
+	return label
 }
 
 // checkLoad runs the checks before a load; allowed is false when one of them fails
@@ -534,9 +565,10 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 		add("A free slot exists", fmt.Sprintf("all %d slots are in use: the pod would stay Pending", st.Replicas), "fail")
 	}
 	// 6. A planned box that holds it
-	if box := bestBox(b.Plan, m.NeedGiB); box > 0 {
-		// A box
-		add("A planned slice holds it", fmt.Sprintf("smallest free slice: %.1f GiB", box), "ok")
+	if row, ok := bestSlice(b.Plan, m.NeedGiB); ok {
+		// The label says which slice, so the user knows where the model will sit
+		label, box := sliceLabel(row), row.PlannedGiB
+		add("A planned slice holds it", fmt.Sprintf("%s, %.1f GiB (the smallest free slice that holds it)", label, box), "ok")
 	} else if m.NeedGiB > 0 {
 		// No box: only a hint, the memory checks decide
 		add("A planned slice holds it", "no free planned slice is big enough (see Slice plan)", "warn")
@@ -566,8 +598,25 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 	return cs, true
 }
 
-// checkUnload runs the checks before an unload
-func checkUnload(cfg Config, st State, m Model, holder string) ([]ModelCheck, bool) {
+// sliceOf names the slice that a model holds in the plan ("not matched to a slice" when none)
+func sliceOf(plan []PlanRow, model string) string {
+	// Look at the running rows
+	for _, r := range plan {
+		// The pod belongs to the model when it is in the model's namespace
+		if r.Kind == "running" && strings.SplitN(r.Name, "/", 2)[0] == model {
+			// A numbered slice
+			if r.Slice > 0 {
+				// Name it with its size
+				return fmt.Sprintf("%s, %.1f GiB", sliceLabel(r), r.PlannedGiB)
+			}
+		}
+	}
+	// No slice holds it
+	return "not matched to a slice"
+}
+
+// checkUnload runs the checks before an unload (the plan tells which slice the model frees)
+func checkUnload(cfg Config, st State, plan []PlanRow, m Model, holder string) ([]ModelCheck, bool) {
 	// The checks
 	cs := []ModelCheck{}
 	// Add one check
@@ -592,6 +641,8 @@ func checkUnload(cfg Config, st State, m Model, holder string) ([]ModelCheck, bo
 	}
 	// Show it
 	add("Memory it frees", fmt.Sprintf("%.1f GiB held now", held), "info")
+	// The slice it frees
+	add("Slice it frees", sliceOf(plan, m.Name), "info")
 	// 3. Requests that would be cut off (same numbers as busy in the scripts)
 	run1, wait1 := requestCounts(cfg, m)
 	// Judge them
@@ -601,7 +652,7 @@ func checkUnload(cfg Config, st State, m Model, holder string) ([]ModelCheck, bo
 		// Warn: the user decides
 		add("Requests being answered", "unknown (metrics not readable)", "warn")
 	// Busy
-	case run1 != "0" || wait1 != "0":
+	case !zeroCount(run1) || !zeroCount(wait1):
 		// Warn: they are cut off
 		add("Requests being answered", fmt.Sprintf("%s running, %s waiting: they are cut off", run1, wait1), "warn")
 	// Idle
@@ -634,7 +685,9 @@ type Job struct {
 	mu      sync.Mutex // protects the fields below
 	ID      int        // running number
 	Action  string     // load or unload
-	Model   string     // model name
+	Model   string     // model name (for a stop of several models: the one being stopped now)
+	Models  []string   // every model of a stop of several models (empty for a single load or unload)
+	Closing bool       // true when the window closes itself after the job
 	State   string     // running, done or failed
 	Lines   []string   // the log lines (the newest 300)
 	Started time.Time  // when it began
@@ -645,7 +698,9 @@ type Job struct {
 type JobView struct {
 	ID      int      `json:"id"`      // running number
 	Action  string   `json:"action"`  // load or unload
-	Model   string   `json:"model"`   // model name
+	Model   string   `json:"model"`   // model name (the one being stopped now, for a stop of several)
+	Models  []string `json:"models"`  // every model of a stop of several models
+	Closing bool     `json:"closing"` // true when the window closes itself after the job
 	State   string   `json:"state"`   // running, done or failed
 	Lines   []string `json:"lines"`   // log lines
 	Started string   `json:"started"` // start time as text
@@ -691,7 +746,7 @@ func (j *Job) view() *JobView {
 	// Release at the end
 	defer j.mu.Unlock()
 	// Build the copy
-	v := &JobView{ID: j.ID, Action: j.Action, Model: j.Model, State: j.State, Lines: append([]string{}, j.Lines...), Started: j.Started.Format("15:04:05")}
+	v := &JobView{ID: j.ID, Action: j.Action, Model: j.Model, Models: append([]string{}, j.Models...), Closing: j.Closing, State: j.State, Lines: append([]string{}, j.Lines...), Started: j.Started.Format("15:04:05")}
 	// Add the end time when there is one
 	if !j.Ended.IsZero() {
 		// Show it
@@ -746,8 +801,8 @@ func runLoadJob(cfg Config, m Model, lk *vllmLock, j *Job) {
 	j.finish(false)
 }
 
-// runUnloadJob stops a model and waits until its pods are gone (same steps as stop_model)
-func runUnloadJob(cfg Config, m Model, lk *vllmLock, j *Job) {
+// stopModel stops one model and waits until its pods are gone (same steps as stop_model); it logs but does not end the job
+func stopModel(cfg Config, m Model, lk *vllmLock, j *Job) bool {
 	// Show the model in the lock file
 	lk.setModel(m.Name)
 	// Heading
@@ -756,10 +811,8 @@ func runUnloadJob(cfg Config, m Model, lk *vllmLock, j *Job) {
 	if err := scaleModel(cfg, m, 0); err != nil {
 		// The scale failed
 		j.logf("FAILED: could not scale %s: %v", m.Name, err)
-		// End
-		j.finish(false)
-		// Stop
-		return
+		// Not stopped
+		return false
 	}
 	// Check every 3 seconds for up to modelStopSeconds
 	for i := 0; i < rounds(cfg.ModelStopSeconds, 3); i++ {
@@ -771,23 +824,61 @@ func runUnloadJob(cfg Config, m Model, lk *vllmLock, j *Job) {
 		if left == 0 {
 			// Report
 			j.logf("=== STOPPED: %s ===", m.Name)
-			// End
-			j.finish(true)
-			// Stop
-			return
+			// Stopped
+			return true
 		}
 		// Wait before the next check
 		time.Sleep(modelStopPoll)
 	}
 	// Still closing: Kubernetes finishes it by itself
 	j.logf("STILL STOPPING after %d s. Kubernetes finishes it by itself; nothing was forced.", cfg.ModelStopSeconds)
-	// End
-	j.finish(false)
+	// Not stopped in time
+	return false
+}
+
+// runUnloadJob stops one model and ends the job
+func runUnloadJob(cfg Config, m Model, lk *vllmLock, j *Job) {
+	// Stop it and end the job with the result
+	j.finish(stopModel(cfg, m, lk, j))
+}
+
+// runStopJob stops several models one after the other; the job is done only when every one of them stopped
+func runStopJob(cfg Config, ms []Model, lk *vllmLock, j *Job) {
+	// Every model must stop
+	all := true
+	// One after the other
+	for _, m := range ms {
+		// Show which one is being stopped now (the page follows it)
+		j.mu.Lock()
+		// The current model
+		j.Model = m.Name
+		// Release
+		j.mu.Unlock()
+		// Stop it; a failure is logged and the next model is still tried
+		if !stopModel(cfg, m, lk, j) {
+			// Remember it
+			all = false
+		}
+	}
+	// A summary line
+	if all {
+		// All stopped
+		j.logf("=== ALL STOPPED: %d model(s) ===", len(ms))
+	} else {
+		// At least one is not stopped
+		j.logf("NOT ALL STOPPED: see the lines above")
+	}
+	// End the job with the result
+	j.finish(all)
 }
 
 // applyModelNeeds tells the plan how much memory each running model asks for by its own setting, so that a model keeps its box
 // (a model that is still loading and shows no memory yet is added, so that its box is already taken)
 func applyModelNeeds(in *BudgetInput, st State, ms []Model) {
+	// The slices that were given at load time, and the room fixed while a model loads
+	pins := applySlotPins(in, ms)
+	// The models that are still starting
+	loading := map[string]bool{}
 	// The need of every model that is on
 	need := map[string]float64{}
 	// Collect them
@@ -796,6 +887,8 @@ func applyModelNeeds(in *BudgetInput, st State, ms []Model) {
 		if m.NeedGiB > 0 && m.State != "stopped" {
 			// Keep it by namespace (the model name)
 			need[m.Name] = m.NeedGiB
+			// Remember a model that is still starting
+			loading[m.Name] = m.State == "starting"
 		}
 	}
 	// Pods that are in the plan already
@@ -808,7 +901,11 @@ func applyModelNeeds(in *BudgetInput, st State, ms []Model) {
 		if n, ok := need[ns]; ok {
 			// Take it
 			in.Running[i].NeedGiB = n
+			// Is it still starting
+			in.Running[i].Loading = loading[ns]
 		}
+		// The slice it was given at load time (0 when none)
+		in.Running[i].PinBox = pins[ns]
 		// Remember the pod
 		have[in.Running[i].Name] = true
 	}
@@ -824,7 +921,7 @@ func applyModelNeeds(in *BudgetInput, st State, ms []Model) {
 		// A pod of a model that is on: it takes its box already
 		if n, ok := need[p.Namespace]; ok {
 			// Add it with no measured memory
-			in.Running = append(in.Running, RunningPod{Name: name, NeedGiB: n})
+			in.Running = append(in.Running, RunningPod{Name: name, NeedGiB: n, Loading: loading[p.Namespace], PinBox: pins[p.Namespace]})
 		}
 	}
 }

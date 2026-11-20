@@ -9,8 +9,10 @@ package main
 import (
 	"encoding/json" // json reads the settings file back
 	"fmt"           // fmt builds the pretend kubectl output
+	"net/http"      // net/http gives the handler type for the Stop vLLM tests
 	"os"            // os reads the settings file
 	"path/filepath" // filepath builds test paths
+	"regexp"        // regexp checks the shape of the audit lines
 	"strings"       // strings inspects the pretend command line
 	"sync"          // sync protects the pretend cluster
 	"testing"       // testing is the Go unit test framework
@@ -725,5 +727,731 @@ func TestDefaultPlanSlicesNumbered(t *testing.T) {
 			// Report
 			t.Fatalf("row %d has slice number %d: %+v", i, r.Slice, res.Plan)
 		}
+	}
+}
+
+// stopCall sends a Stop vLLM request with the page secret
+func stopCall(h http.Handler, body string) (int, map[string]any) {
+	// One POST with the secret
+	return call(h, "POST", "/api/model-stop", "127.0.0.1:8762", "secret", body)
+}
+
+// TestStopSeveralModels checks that Stop vLLM stops the chosen models one after the other and leaves the window open when not asked to close
+func TestStopSeveralModels(t *testing.T) {
+	// The window and the pretend cluster; models are ready and gone after one check
+	s, mc, _ := modelSetup(t)
+	// Handler
+	h := s.routes()
+	// Ready and gone at once
+	mc.readyAfter, mc.podsGone = 1, 1
+	// The window must not close
+	closed := false
+	// A stand-in for the real close
+	s.quit = func() { closed = true }
+	// Load the stopped model first, so that two models run
+	if code, out := call(h, "POST", "/api/model-load", "127.0.0.1:8762", "secret", `{"word":"load","name":"gemma"}`); code != 200 {
+		// Report
+		t.Fatalf("load not started: %d %v", code, out)
+	}
+	// Wait for it
+	waitJob(t, s)
+	// Stop both, without closing
+	code, out := stopCall(h, `{"word":"unload","names":["m","gemma","m"],"close":false}`)
+	// It must start (a name twice counts once)
+	if code != 200 || out["started"] != true {
+		// Report
+		t.Fatalf("stop not started: %d %v", code, out)
+	}
+	// Wait for the end
+	waitJob(t, s)
+	// Both want zero pods now
+	if mc.replicas["m"] != 0 || mc.replicas["gemma"] != 0 {
+		// Report
+		t.Fatalf("models still wanted: %v", mc.replicas)
+	}
+	// The job is done, lists both models and does not close
+	s.mu.Lock()
+	// Its view
+	v := s.job.view()
+	// Release
+	s.mu.Unlock()
+	// Check the view
+	if v.State != "done" || len(v.Models) != 2 || v.Closing || v.Action != "unload" {
+		// Report
+		t.Fatalf("job view: %+v", v)
+	}
+	// Give a wrong close a moment to happen, then check that it did not
+	time.Sleep(30 * time.Millisecond)
+	// Still open
+	if closed {
+		// Report
+		t.Fatal("the window closed although it was not asked to")
+	}
+}
+
+// TestStopClosesWindow checks that the window closes after a successful stop when asked, and stays open when a model did not stop
+func TestStopClosesWindow(t *testing.T) {
+	// A short wait before the close
+	old := closeDelay
+	// Put it back
+	t.Cleanup(func() { closeDelay = old })
+	// Tiny
+	closeDelay = time.Millisecond
+	// The window and the pretend cluster
+	s, mc, _ := modelSetup(t)
+	// Handler
+	h := s.routes()
+	// Gone after one check
+	mc.podsGone = 1
+	// A channel tells that the close happened
+	closed := make(chan bool, 1)
+	// The stand-in
+	s.quit = func() { closed <- true }
+	// Stop the running model and close
+	if code, out := stopCall(h, `{"word":"unload","names":["m"],"close":true}`); code != 200 {
+		// Report
+		t.Fatalf("stop not started: %d %v", code, out)
+	}
+	// Wait for the job
+	waitJob(t, s)
+	// The window closes
+	select {
+	case <-closed:
+		// As wanted
+	case <-time.After(2 * time.Second):
+		// Report
+		t.Fatal("the window did not close after a successful stop")
+	}
+	// A second window where the pod never goes away: the job fails and the window stays
+	s2, mc2, _ := modelSetup(t)
+	// Handler
+	h2 := s2.routes()
+	// Never gone
+	mc2.podsGone = 0
+	// A flag for a wrong close
+	wrong := false
+	// The stand-in
+	s2.quit = func() { wrong = true }
+	// Stop and ask to close
+	if code, out := stopCall(h2, `{"word":"unload","names":["m"],"close":true}`); code != 200 {
+		// Report
+		t.Fatalf("stop not started: %d %v", code, out)
+	}
+	// Wait for the job
+	waitJob(t, s2)
+	// Give a wrong close a moment
+	time.Sleep(30 * time.Millisecond)
+	// The job failed, so the window stays and the page is told
+	s2.mu.Lock()
+	// View
+	v := s2.job.view()
+	// Release
+	s2.mu.Unlock()
+	// Check
+	if wrong || v.State != "failed" || v.Closing {
+		// Report
+		t.Fatalf("failed stop: closed=%v view=%+v", wrong, v)
+	}
+}
+
+// TestStopRefusals checks that Stop vLLM refuses a wrong word, an empty choice, an unknown model and a stopped model, and changes nothing
+func TestStopRefusals(t *testing.T) {
+	// The window and the pretend cluster
+	s, mc, _ := modelSetup(t)
+	// Handler
+	h := s.routes()
+	// Each request and the answer it must get
+	for body, want := range map[string]int{
+		`{"word":"stop","names":["m"]}`:          400, // wrong word
+		`{"word":"unload","names":[]}`:           400, // no model chosen
+		`{"word":"unload"}`:                      400, // no list at all
+		`not json`:                               400, // unreadable
+		`{"word":"unload","names":["nope"]}`:     409, // unknown model
+		`{"word":"unload","names":["gemma"]}`:    409, // already stopped
+		`{"word":"unload","names":["m","nope"]}`: 409, // one unknown spoils all
+	} {
+		// Send it
+		if code, _ := stopCall(h, body); code != want {
+			// Report
+			t.Fatalf("%s: HTTP %d, want %d", body, code, want)
+		}
+	}
+	// Nothing was scaled
+	if len(mc.scaled) != 0 {
+		// Report
+		t.Fatalf("a refused request scaled models: %v", mc.scaled)
+	}
+	// The page secret is needed, and GET is refused
+	if code, _ := call(h, "POST", "/api/model-stop", "127.0.0.1:8762", "", `{}`); code != 403 {
+		// Report
+		t.Fatalf("no secret: %d", code)
+	}
+	// GET
+	if code, _ := call(h, "GET", "/api/model-stop", "127.0.0.1:8762", "secret", ""); code != 403 {
+		// Report
+		t.Fatalf("GET: %d", code)
+	}
+}
+
+// TestIdleModelIsNotBusy checks that vLLM's "0.0" counts mean no requests, and that a real count is a warning
+// (found in the window: an idle model was reported as "0.0 running, 0.0 waiting: they are cut off")
+func TestIdleModelIsNotBusy(t *testing.T) {
+	// The window and the pretend cluster (the metrics say 0.0 and 0.0)
+	s, _, _ := modelSetup(t)
+	// Handler
+	h := s.routes()
+	// The status of the request check for the running model
+	status := func() string {
+		// Ask for the unload checks
+		_, out := call(h, "GET", "/api/model-check?action=unload&name=m", "127.0.0.1:8762", "", "")
+		// Look through the checks
+		cs, _ := out["checks"].([]any)
+		// Find the one about requests
+		for _, c := range cs {
+			// One check
+			m, _ := c.(map[string]any)
+			// The right one
+			if m["name"] == "Requests being answered" {
+				// Its status
+				return m["status"].(string)
+			}
+		}
+		// Not found
+		return "missing"
+	}
+	// Idle: ok
+	if got := status(); got != "ok" {
+		// Report
+		t.Fatalf("idle model: status %q, want ok", got)
+	}
+	// Busy: warn
+	httpGetText = func(string) (string, error) {
+		// Two requests are being answered
+		return "vllm:num_requests_running{model=\"x\"} 2.0\nvllm:num_requests_waiting{model=\"x\"} 0.0\n", nil
+	}
+	// Warn
+	if got := status(); got != "warn" {
+		// Report
+		t.Fatalf("busy model: status %q, want warn", got)
+	}
+}
+
+// auditText reads the whole log file of the window
+func auditText(t *testing.T, s *server) string {
+	// Read it
+	b, err := os.ReadFile(s.cfg.LogFile)
+	// A missing file is an empty record
+	if err != nil {
+		// Nothing logged
+		return ""
+	}
+	// The text
+	return string(b)
+}
+
+// TestAuditTrail checks that stop, load, close and settings changes leave a time-stamped AUDIT line with the person, the action and the result
+func TestAuditTrail(t *testing.T) {
+	// The person who started the window with sudo
+	t.Setenv("SUDO_USER", "tester")
+	// A short wait before the close
+	oldQ, oldC := quitDelay, closeDelay
+	// Put them back
+	t.Cleanup(func() { quitDelay, closeDelay = oldQ, oldC })
+	// Tiny
+	quitDelay, closeDelay = time.Millisecond, time.Millisecond
+	// The window and the pretend cluster
+	s, mc, _ := modelSetup(t)
+	// Handler
+	h := s.routes()
+	// Ready and gone at once
+	mc.readyAfter, mc.podsGone = 1, 1
+	// A stand-in for the real close
+	closed := make(chan bool, 2)
+	// The stand-in
+	s.quit = func() { closed <- true }
+	// Load, then stop with close
+	if code, out := call(h, "POST", "/api/model-load", "127.0.0.1:8762", "secret", `{"word":"load","name":"gemma"}`); code != 200 {
+		// Report
+		t.Fatalf("load: %d %v", code, out)
+	}
+	// Wait
+	waitJob(t, s)
+	// Stop both and close
+	if code, out := stopCall(h, `{"word":"unload","names":["m","gemma"],"close":true}`); code != 200 {
+		// Report
+		t.Fatalf("stop: %d %v", code, out)
+	}
+	// Wait for the job and for the close
+	waitJob(t, s)
+	// The close happens
+	select {
+	case <-closed:
+		// As wanted
+	case <-time.After(2 * time.Second):
+		// Report
+		t.Fatal("the window did not close")
+	}
+	// The settings folder exists in the test
+	os.MkdirAll(filepath.Dir(s.configPath), 0o755)
+	// Settings: change one value
+	if code, out := call(h, "POST", "/api/settings", "127.0.0.1:8762", "secret", `{"reserveGiB":21}`); code != 200 {
+		// Report
+		t.Fatalf("settings: %d %v", code, out)
+	}
+	// A save that changes nothing leaves no line
+	call(h, "POST", "/api/settings", "127.0.0.1:8762", "secret", `{"reserveGiB":21}`)
+	// Close only: a second window run
+	if code, _ := call(h, "POST", "/api/quit", "127.0.0.1:8762", "secret", `{}`); code != 200 {
+		// Report
+		t.Fatalf("quit: %d", code)
+	}
+	// Wait for that close too
+	select {
+	case <-closed:
+		// As wanted
+	case <-time.After(2 * time.Second):
+		// Report
+		t.Fatal("the window did not close (close only)")
+	}
+	// The record
+	log := auditText(t, s)
+	// Every line carries the AUDIT mark and the person
+	for _, want := range []string{
+		"AUDIT user=tester action=load-model model=gemma result=started",
+		"AUDIT user=tester action=load-model model=gemma result=done",
+		"AUDIT user=tester action=stop-vllm models=m,gemma close=true result=started",
+		"AUDIT user=tester action=stop-vllm models=m,gemma close=true result=done",
+		"AUDIT user=tester action=close-window after=stop-vllm",
+		"AUDIT user=tester action=save-settings changed reserveGiB: 20 -> 21",
+		"AUDIT user=tester action=close-window models=left-running",
+	} {
+		// Each must be in the log
+		if !strings.Contains(log, want) {
+			// Report
+			t.Fatalf("missing %q in:\n%s", want, log)
+		}
+	}
+	// The second, unchanged settings save left no second line
+	if strings.Count(log, "action=save-settings") != 1 {
+		// Report
+		t.Fatalf("an unchanged save was recorded:\n%s", log)
+	}
+	// Every line starts with a time stamp, the AUDIT mark and the person
+	re := regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d AUDIT user=tester action=`)
+	// Look at every line
+	for _, l := range strings.Split(strings.TrimSpace(log), "\n") {
+		// It must match
+		if !re.MatchString(l) {
+			// Report
+			t.Fatalf("line without time stamp or user: %q", l)
+		}
+	}
+}
+
+// TestNoAuditNoChange checks that a stop or a load is refused, and nothing is touched, when the audit log cannot be written
+func TestNoAuditNoChange(t *testing.T) {
+	// The window and the pretend cluster
+	s, mc, _ := modelSetup(t)
+	// Handler
+	h := s.routes()
+	// A log that cannot be created (a folder inside a file)
+	s.cfg.LogFile = "/dev/null/x/optiGPU.log"
+	// Stop is refused
+	if code, out := stopCall(h, `{"word":"unload","names":["m"],"close":false}`); code != 409 || !strings.Contains(out["error"].(string), "audit log") {
+		// Report
+		t.Fatalf("stop without audit: %d %v", code, out)
+	}
+	// Load is refused
+	if code, out := call(h, "POST", "/api/model-load", "127.0.0.1:8762", "secret", `{"word":"load","name":"gemma"}`); code != 409 || !strings.Contains(out["error"].(string), "audit log") {
+		// Report
+		t.Fatalf("load without audit: %d %v", code, out)
+	}
+	// Unload is refused
+	if code, out := call(h, "POST", "/api/model-unload", "127.0.0.1:8762", "secret", `{"word":"unload","name":"m"}`); code != 409 || !strings.Contains(out["error"].(string), "audit log") {
+		// Report
+		t.Fatalf("unload without audit: %d %v", code, out)
+	}
+	// Nothing was scaled
+	if len(mc.scaled) != 0 {
+		// Report
+		t.Fatalf("a refused action scaled models: %v", mc.scaled)
+	}
+	// The locks are free again, so a later action can run
+	if !s.busy.TryLock() || !s.modelRun.TryLock() {
+		// Report
+		t.Fatal("a lock stayed taken after the refusal")
+	}
+}
+
+// TestRunningModelCanSitInTheRest checks that a running model takes the smallest slice that holds it, the rest included
+// (found on the DGX: gemma was suggested for the rest slice but was counted in Slice 1, so the big model had no slice left)
+func TestRunningModelCanSitInTheRest(t *testing.T) {
+	// One typed slice of 39 GiB and a rest of about 24 GiB; gemma needs 21.9
+	in := planInput()
+	// The typed size
+	in.Planned = []float64{39}
+	// Gemma is loading: nothing measured yet, its own need is 21.9
+	in.Running = []RunningPod{{Name: "gemma/vllm", GiB: 0, NeedGiB: 21.9}}
+	// One slot is used
+	in.SlotsInUse = 1
+	// Both views must agree
+	for _, layout := range []bool{false, true} {
+		// The view
+		in.Layout = layout
+		// Calculate
+		res, err := ComputeBudget(in)
+		// It must work
+		if err != nil {
+			// Stop
+			t.Fatal(err)
+		}
+		// Slice 2 (the rest) holds gemma
+		r2 := rowByBox(res, 2)
+		// Check it
+		if r2.Kind != "running" || !r2.Rest || r2.Slice != 2 || r2.PlannedGiB < 21.9 {
+			// Report
+			t.Fatalf("layout=%v: gemma is not in the rest: %+v", layout, res.Plan)
+		}
+		// Slice 1 stays free for a big model and still fits
+		r1 := rowByBox(res, 1)
+		// Check it
+		if r1.Kind != "planned" || !r1.Fits || r1.PlannedGiB != 39 || r1.Slice != 1 {
+			// Report
+			t.Fatalf("layout=%v: Slice 1 is not free: %+v", layout, res.Plan)
+		}
+		// No free remainder row is shown: the rest is in use
+		for _, r := range res.Plan {
+			// A remainder row would be a second rest
+			if r.Kind == "remainder" {
+				// Report
+				t.Fatalf("layout=%v: a free rest is shown although gemma sits in it: %+v", layout, res.Plan)
+			}
+		}
+	}
+	// A model that only the typed slice can hold keeps that slice, and the rest stays free
+	in.Layout = false
+	// Qwen needs 38.9
+	in.Running = []RunningPod{{Name: "qwen/vllm", GiB: 34.5, NeedGiB: 38.9}}
+	// Calculate
+	res, _ := ComputeBudget(in)
+	// Qwen is in Slice 1
+	if r := rowByBox(res, 1); r.Kind != "running" || r.Rest {
+		// Report
+		t.Fatalf("qwen is not in Slice 1: %+v", res.Plan)
+	}
+	// The rest is free and last
+	if last := res.Plan[len(res.Plan)-1]; last.Kind != "remainder" || last.Slice != 2 {
+		// Report
+		t.Fatalf("the free rest is missing: %+v", res.Plan)
+	}
+	// Both models at once: qwen in Slice 1, gemma in the rest
+	in.Running = []RunningPod{{Name: "qwen/vllm", GiB: 34.5, NeedGiB: 38.9}, {Name: "gemma/vllm", GiB: 0, NeedGiB: 21.9}}
+	// Two slots are used
+	in.SlotsInUse = 2
+	// Calculate
+	res, _ = ComputeBudget(in)
+	// Slice 1 is qwen and Slice 2 is gemma
+	if a, b := rowByBox(res, 1), rowByBox(res, 2); a.Kind != "running" || a.Name != "qwen/vllm" || b.Kind != "running" || b.Name != "gemma/vllm" || !b.Rest {
+		// Report
+		t.Fatalf("two models not placed in two slices: %+v", res.Plan)
+	}
+}
+
+// TestLoadingModelKeepsItsSlice checks the user's case: while gemma loads, free memory drops by more than its measured memory, but the fixed room keeps it in the rest
+func TestLoadingModelKeepsItsSlice(t *testing.T) {
+	// The screen of the user: sizes 39, margin 0, gemma loading with 16.5 GiB measured, free memory already down to 34.4
+	in := planInput()
+	// No margin
+	in.MarginGiB = 0
+	// One typed size
+	in.Planned = []float64{39}
+	// Gemma: measured so far 16.5, its own need 21.9
+	in.Running = []RunningPod{{Name: "gemma/vllm", GiB: 16.5, NeedGiB: 21.9}}
+	// One slot is used
+	in.SlotsInUse = 1
+	// The live figures: the room shrank to about 11.9 GiB
+	in.AvailGiB = 121.7 - 51.1
+	// Calculate with the live figures
+	live, err := ComputeBudget(in)
+	// It must work
+	if err != nil {
+		// Stop
+		t.Fatal(err)
+	}
+	// Without the fixed room gemma hops into Slice 1 (the problem)
+	if r := rowByBox(live, 1); r.Kind != "running" {
+		// The test would prove nothing
+		t.Skipf("live figures do not reproduce the hop: %+v", live.Plan)
+	}
+	// The room fixed at the click: 66.3 GiB
+	in.RoomGiB = 66.3
+	// Calculate with it
+	res, err := ComputeBudget(in)
+	// It must work
+	if err != nil {
+		// Stop
+		t.Fatal(err)
+	}
+	// Gemma sits in Slice 2 (the rest)
+	if r := rowByBox(res, 2); r.Kind != "running" || !r.Rest || r.Slice != 2 {
+		// Report
+		t.Fatalf("gemma left the rest while loading: %+v", res.Plan)
+	}
+	// Slice 1 stays free
+	if r := rowByBox(res, 1); r.Kind != "planned" || r.Slice != 1 {
+		// Report
+		t.Fatalf("Slice 1 is not free: %+v", res.Plan)
+	}
+}
+
+// TestLoadDialogNamesTheSlice checks that the load check says which slice the model will use
+func TestLoadDialogNamesTheSlice(t *testing.T) {
+	// A plan with a free typed slice and a free rest
+	plan := []PlanRow{
+		{Kind: "planned", PlannedGiB: 39, Fits: true, Slice: 1},
+		{Kind: "remainder", PlannedGiB: 27.2, Fits: true, Slice: 2},
+	}
+	// Gemma (21.9) takes the smaller slice: the rest, Slice 2
+	if r, ok := bestSlice(plan, 21.9); !ok || r.Slice != 2 || r.PlannedGiB != 27.2 || sliceLabel(r) != "Slice 2 (the rest)" {
+		// Report
+		t.Fatalf("got %+v", r)
+	}
+	// Apertus (36.5) only fits Slice 1
+	if r, ok := bestSlice(plan, 36.5); !ok || r.Slice != 1 || sliceLabel(r) != "Slice 1" {
+		// Report
+		t.Fatalf("got %+v", r)
+	}
+	// Nothing fits 50
+	if _, ok := bestSlice(plan, 50); ok {
+		// Report
+		t.Fatal("a slice was found for 50 GiB")
+	}
+}
+
+// TestReadyModelStaysInTheRest checks the user's second screen: gemma is ready, 19.6 GiB measured, but free memory is only 40.7 GiB because cached memory stays used
+func TestReadyModelStaysInTheRest(t *testing.T) {
+	// Sizes 39, no margin
+	in := planInput()
+	// No margin
+	in.MarginGiB = 0
+	// One typed size
+	in.Planned = []float64{39}
+	// 44.5 GiB in use, 19.6 of it by gemma
+	in.AvailGiB, in.RunningGiB = 121.7-44.5, 19.6
+	// Gemma is ready: measured 19.6, its own need 21.9
+	in.Running = []RunningPod{{Name: "gemma/vllm", GiB: 19.6, NeedGiB: 21.9}}
+	// One slot is used
+	in.SlotsInUse = 1
+	// Calculate
+	res, err := ComputeBudget(in)
+	// It must work
+	if err != nil {
+		// Stop
+		t.Fatal(err)
+	}
+	// Gemma stays in Slice 2 (the rest)
+	if r := rowByBox(res, 2); r.Kind != "running" || !r.Rest {
+		// Report
+		t.Fatalf("gemma left the rest when it was ready: %+v", res.Plan)
+	}
+	// Slice 1 stays free and fits a big model (apertus 36.5)
+	if r := rowByBox(res, 1); r.Kind != "planned" || !r.Fits || bestBox(res.Plan, 36.5) != 39 {
+		// Report
+		t.Fatalf("Slice 1 is not free for apertus: %+v", res.Plan)
+	}
+}
+
+// TestSlicesStayPutWhileModelsLoad replays the screens of a whole session (gemma loads, then qwen loads) and checks that every model keeps its slice in every frame
+func TestSlicesStayPutWhileModelsLoad(t *testing.T) {
+	// One frame of the session: what the machine shows at one moment
+	type frame struct {
+		name     string       // what happens
+		used     float64      // memory in use by everything (GiB)
+		running  []RunningPod // the running workloads with the figures of that moment
+		roomPin  float64      // the room fixed while a model loads (0 when none)
+		wantRest bool         // gemma must be in the rest
+		wantQwen bool         // qwen must be in Slice 1
+	}
+	// The pins given when the loads were started: gemma got the rest (position 2), qwen got Slice 1
+	gemma := RunningPod{Name: "gemma/vllm", NeedGiB: 21.9, PinBox: 2}
+	// Qwen
+	qwen := RunningPod{Name: "qwen/vllm", NeedGiB: 38.9, PinBox: 1}
+	// The frames, with the numbers of the screenshots
+	frames := []frame{
+		{"gemma just started", 19.9, []RunningPod{withMem(gemma, 0, true)}, 66.3, true, false},
+		{"gemma half loaded", 51.1, []RunningPod{withMem(gemma, 16.5, true)}, 66.3, true, false},
+		{"gemma ready", 44.4, []RunningPod{withMem(gemma, 19.7, false)}, 0, true, false},
+		{"qwen just started", 44.4, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 0, true)}, 60.3, true, true},
+		{"qwen half loaded", 77.3, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 28.8, true)}, 60.3, true, true},
+		{"qwen passes its slice size by a little", 83.8, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 39.1, true)}, 60.3, true, true},
+		{"both ready", 84.9, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 36.9, false)}, 0, true, true},
+	}
+	// Replay them
+	for _, f := range frames {
+		// The input of that moment
+		in := planInput()
+		// No margin, like the user's settings
+		in.MarginGiB = 0
+		// One typed slice of 39 GiB
+		in.Planned = []float64{39}
+		// Memory in use and what the workloads hold
+		in.AvailGiB = in.PoolGiB - f.used
+		// The workloads
+		in.Running = f.running
+		// Slots in use
+		in.SlotsInUse = len(f.running)
+		// The fixed room
+		in.RoomGiB = f.roomPin
+		// GPU memory in use by the workloads
+		for _, r := range f.running {
+			// Add it
+			in.RunningGiB += r.GiB
+		}
+		// Calculate
+		res, err := ComputeBudget(in)
+		// It must work
+		if err != nil {
+			// Stop
+			t.Fatalf("%s: %v", f.name, err)
+		}
+		// Find the rows of the models
+		var g, q *PlanRow
+		// Walk the plan
+		for i := range res.Plan {
+			// The row
+			r := &res.Plan[i]
+			// By pod name
+			switch r.Name {
+			// Gemma
+			case "gemma/vllm":
+				// Keep it
+				g = r
+			// Qwen
+			case "qwen/vllm":
+				// Keep it
+				q = r
+			}
+		}
+		// Gemma is always Slice 2, the rest
+		if g == nil || g.Slice != 2 || !g.Rest {
+			// Report
+			t.Fatalf("%s: gemma is not in Slice 2 (the rest): %+v", f.name, res.Plan)
+		}
+		// Qwen is always Slice 1 once it runs
+		if f.wantQwen && (q == nil || q.Slice != 1 || q.Rest) {
+			// Report
+			t.Fatalf("%s: qwen is not in Slice 1: %+v", f.name, res.Plan)
+		}
+		// No row is called extra: every row holds a slice
+		for _, r := range res.Plan {
+			// An unnumbered row would show as "Extra"
+			if r.Slice == 0 {
+				// Report
+				t.Fatalf("%s: a row has no slice: %+v", f.name, res.Plan)
+			}
+		}
+	}
+}
+
+// withMem copies a running workload with the memory measured at that moment
+func withMem(r RunningPod, gib float64, loading bool) RunningPod {
+	// Set the figures
+	r.GiB, r.Loading = gib, loading
+	// Hand it back
+	return r
+}
+
+// TestSlotPinsLifeCycle checks that a pin lives while the model is on and ends when it is stopped for good
+func TestSlotPinsLifeCycle(t *testing.T) {
+	// Start clean
+	resetSlotPins()
+	// Gemma was given the rest (position 2) with a room of 66.3
+	pinSlot("gemma", 2, 66.3)
+	// The model list while it loads, and later while it runs
+	loading := []Model{{Name: "gemma", State: "starting"}}
+	// Ready
+	ready := []Model{{Name: "gemma", State: "running"}}
+	// Stopped
+	stopped := []Model{{Name: "gemma", State: "stopped"}}
+	// While loading: slice and fixed room
+	in := BudgetInput{}
+	// Apply
+	if b := applySlotPins(&in, loading); b["gemma"] != 2 || in.RoomGiB != 66.3 {
+		// Report
+		t.Fatalf("loading: %v room %v", b, in.RoomGiB)
+	}
+	// When ready: the slice stays, the fixed room ends
+	in = BudgetInput{}
+	// Apply
+	if b := applySlotPins(&in, ready); b["gemma"] != 2 || in.RoomGiB != 0 {
+		// Report
+		t.Fatalf("ready: %v room %v", b, in.RoomGiB)
+	}
+	// Just after the click the model still shows as stopped: the pin is kept
+	in = BudgetInput{}
+	// Apply
+	if b := applySlotPins(&in, stopped); b["gemma"] != 2 {
+		// Report
+		t.Fatalf("just clicked: %v", b)
+	}
+	// Long after, a stopped model loses its pin
+	slotPins.mu.Lock()
+	// Make the pin old
+	p := slotPins.m["gemma"]
+	// Three minutes ago
+	p.since = time.Now().Add(-3 * time.Minute)
+	// Save it
+	slotPins.m["gemma"] = p
+	// Release
+	slotPins.mu.Unlock()
+	// Apply
+	in = BudgetInput{}
+	// The pin is gone
+	if b := applySlotPins(&in, stopped); len(b) != 0 {
+		// Report
+		t.Fatalf("stopped for good: %v", b)
+	}
+	// A running model keeps its pin however old it is
+	pinSlot("qwen", 1, 60)
+	// Make it old
+	slotPins.mu.Lock()
+	// Take it
+	p = slotPins.m["qwen"]
+	// An hour ago
+	p.since = time.Now().Add(-time.Hour)
+	// Save it
+	slotPins.m["qwen"] = p
+	// Release
+	slotPins.mu.Unlock()
+	// Apply
+	in = BudgetInput{}
+	// Still pinned
+	if b := applySlotPins(&in, []Model{{Name: "qwen", State: "running"}}); b["qwen"] != 1 {
+		// Report
+		t.Fatalf("running: %v", b)
+	}
+}
+
+// TestUnloadNamesTheSlice checks the line "Slice it frees" of the unload dialog
+func TestUnloadNamesTheSlice(t *testing.T) {
+	// A plan with gemma in the rest and qwen in Slice 1
+	plan := []PlanRow{
+		{Kind: "running", Name: "qwen/qwen-pod", PlannedGiB: 39, Slice: 1, Box: 1},
+		{Kind: "running", Name: "gemma/gemma-pod", PlannedGiB: 23.6, Slice: 2, Box: 2, Rest: true},
+	}
+	// Gemma frees the rest
+	if got := sliceOf(plan, "gemma"); got != "Slice 2 (the rest), 23.6 GiB" {
+		// Report
+		t.Fatalf("got %q", got)
+	}
+	// Qwen frees Slice 1
+	if got := sliceOf(plan, "qwen"); got != "Slice 1, 39.0 GiB" {
+		// Report
+		t.Fatalf("got %q", got)
+	}
+	// An unknown model
+	if got := sliceOf(plan, "apertus"); got != "not matched to a slice" {
+		// Report
+		t.Fatalf("got %q", got)
 	}
 }

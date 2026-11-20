@@ -51,6 +51,7 @@ type server struct {
 	job        *Job       // the newest load or unload job (nil before the first); protected by mu
 	jobSeq     int        // running number of the last job; protected by mu
 	modelRun   sync.Mutex // held while a load or unload runs; Apply and Rollback wait for it, saving settings does not
+	quit       func()     // ends the window program (set when the window runs; nil in tests); used by Stop vLLM when the user asks to close the window afterwards
 }
 
 // stateAnswer is what the page receives when it asks for the current picture
@@ -438,10 +439,20 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		// Stop here
 		return
 	}
+	// Record what changed (a save that changes nothing leaves no line)
+	warning := ""
+	// The differences
+	if diff := settingsDiff(s.cfg, cfg); diff != "" {
+		// The file is saved already, so a failed record is shown as a warning
+		if aerr := auditf(cfg, "action=save-settings changed %s", diff); aerr != nil {
+			// Tell the page
+			warning = "saved, but the audit log could not be written: " + aerr.Error()
+		}
+	}
 	// Use the new settings from now on
 	s.cfg = cfg
 	// Confirm
-	writeJSON(w, http.StatusOK, map[string]string{"saved": s.configPath})
+	writeJSON(w, http.StatusOK, map[string]string{"saved": s.configPath, "warning": warning})
 }
 
 // handleApply runs apply mode after the typed word (changing)
@@ -572,7 +583,10 @@ func (s *server) handleModelCheck(w http.ResponseWriter, r *http.Request) {
 	// Unload checks
 	if action == "unload" {
 		// Run them
-		ans.Checks, ans.Allowed = checkUnload(cfg, st, m, holder)
+		// The plan tells which slice the model frees (without it the line says so)
+		ub, _ := budgetWithModels(cfg, st)
+		// Run them
+		ans.Checks, ans.Allowed = checkUnload(cfg, st, ub.Plan, m, holder)
 	} else {
 		// The budget for the load checks
 		b, berr := budgetWithModels(cfg, st)
@@ -661,12 +675,14 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 		// Stop
 		return
 	}
+	// The room for a load, fixed below when the job starts
+	pinRoom, pinBox := 0.0, 0
 	// The checks are made again with the lock in our hand (so nobody changes things in between)
 	var allowed bool
 	// Unload
 	if action == "unload" {
 		// Our lock is ours, so the holder is empty
-		_, allowed = checkUnload(cfg, st, m, "")
+		_, allowed = checkUnload(cfg, st, nil, m, "")
 	} else {
 		// The budget
 		b, berr := budgetWithModels(cfg, st)
@@ -681,6 +697,18 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 		}
 		// Check the load
 		_, allowed = checkLoad(cfg, st, b, m, "")
+		// The slice the load will use: the smallest free one that holds the model
+		if row, ok := bestSlice(b.Plan, m.NeedGiB); ok {
+			// Its position
+			pinBox = row.Box
+		}
+		// The room now: free memory plus what the running workloads hold
+		pinRoom = b.FreeGiB
+		// Add what they hold
+		for _, p := range runningPods(st) {
+			// One more share
+			pinRoom += p.GiB
+		}
 	}
 	// A failed check refuses the action (the page showed the reason before)
 	if !allowed {
@@ -699,6 +727,22 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "a model is loading or unloading; wait until it finishes"})
 		// Stop
 		return
+	}
+	// Record the action first: without a record nothing is changed
+	if aerr := auditf(cfg, "action=%s-model model=%s result=started", action, m.Name); aerr != nil {
+		// Let the locks go
+		lk.release()
+		// The model lock too
+		s.modelRun.Unlock()
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "cannot write the audit log, so nothing was done: " + aerr.Error()})
+		// Stop
+		return
+	}
+	// A load keeps its slice while it loads and runs: remember the slice and the room as they are now
+	if action == "load" {
+		// Remember them
+		pinSlot(m.Name, pinBox, pinRoom)
 	}
 	// Create the job
 	s.mu.Lock()
@@ -728,6 +772,8 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 			// Start the model
 			runLoadJob(cfg, m, lk, j)
 		}
+		// Record how it ended (best effort: the action itself is already done)
+		auditf(cfg, "action=%s-model model=%s result=%s", action, m.Name, j.view().State)
 	}()
 	// Tell the page that the job runs
 	writeJSON(w, http.StatusOK, map[string]any{"started": true, "job": j.view()})
@@ -743,6 +789,263 @@ func (s *server) handleModelLoad(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleModelUnload(w http.ResponseWriter, r *http.Request) {
 	// Same steps for both actions
 	s.startModelJob(w, r, "unload", unloadWord)
+}
+
+// quitDelay is how long the window waits after answering "close", so that the page receives the answer (tests make it tiny)
+var quitDelay = 500 * time.Millisecond
+
+// handleQuit closes the window program when nothing is changing the cluster (the window only; no model or slot is touched)
+func (s *server) handleQuit(w http.ResponseWriter, r *http.Request) {
+	// A change must finish first: closing in the middle of it could leave it half done
+	if !s.busy.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a change is running; wait until it finishes, then close"})
+		// Stop
+		return
+	}
+	// A model that loads or unloads must finish too
+	if !s.modelRun.TryLock() {
+		// Give the change lock back
+		s.busy.Unlock()
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a model is loading or unloading; wait until it finishes, then close"})
+		// Stop
+		return
+	}
+	// Record the close (best effort: closing the window changes nothing in the cluster)
+	s.mu.Lock()
+	// The log path
+	cfg := s.cfg
+	// Release
+	s.mu.Unlock()
+	// The line
+	auditf(cfg, "action=close-window models=left-running")
+	// Tell the page first
+	writeJSON(w, http.StatusOK, map[string]any{"closing": true})
+	// Close a moment later, so that the answer arrives
+	go func() {
+		// A short pause
+		time.Sleep(quitDelay)
+		// The real window ends here (nil in tests: then the locks are given back)
+		if s.quit != nil {
+			// Say goodbye and end
+			s.quit()
+			// Done
+			return
+		}
+		// Give the locks back
+		s.modelRun.Unlock()
+		// The change lock too
+		s.busy.Unlock()
+	}()
+}
+
+// closeDelay is how long the page has to read the final state before the window closes itself (tests make it tiny)
+var closeDelay = 3 * time.Second
+
+// handleModelStop stops the chosen models one after the other after the typed word, and closes the window afterwards when asked (changing)
+func (s *server) handleModelStop(w http.ResponseWriter, r *http.Request) {
+	// Read what the page sent
+	var req struct {
+		Word  string   `json:"word"`  // the word the user typed
+		Names []string `json:"names"` // the models to stop
+		Close bool     `json:"close"` // true: close the window when every model is stopped
+	}
+	// A request that cannot be read, carries the wrong word or names no model is refused
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Word != unloadWord || len(req.Names) == 0 || len(req.Names) > 32 {
+		// Answer "bad request"
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "type the word " + unloadWord + " and choose at least one model"})
+		// Stop
+		return
+	}
+	// Only one change at a time
+	if !s.busy.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "another change is running; wait until it finishes"})
+		// Stop
+		return
+	}
+	// Copy the settings
+	s.mu.Lock()
+	// Take the copy
+	cfg := s.cfg
+	// Release
+	s.mu.Unlock()
+	// Release the change lock at once when we stop before the job starts
+	started := false
+	// Check at the end
+	defer func() {
+		// The job goroutine owns the lock once it started
+		if !started {
+			// Give it back
+			s.busy.Unlock()
+		}
+	}()
+	// Read the live state again: the page may be old
+	st, err := readState(cfg)
+	// Without it no change is safe
+	if err != nil {
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		// Stop
+		return
+	}
+	// The models now
+	all, err := listModels(cfg, st.PoolGiB)
+	// A failed list is an error
+	if err != nil {
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		// Stop
+		return
+	}
+	// The chosen models, each once, each known and each still on
+	var chosen []Model
+	// Names already taken
+	seen := map[string]bool{}
+	// Look at every name
+	for _, name := range req.Names {
+		// A name twice counts once
+		if seen[name] {
+			// Next
+			continue
+		}
+		// Remember it
+		seen[name] = true
+		// Find it
+		var found *Model
+		// Search the list
+		for i := range all {
+			// Same name
+			if all[i].Name == name {
+				// Found
+				found = &all[i]
+			}
+		}
+		// Unknown model
+		if found == nil {
+			// Refuse
+			writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("no vLLM model named %q", name)})
+			// Stop
+			return
+		}
+		// A stopped model has nothing to stop
+		if found.State == "stopped" {
+			// Refuse
+			writeJSON(w, http.StatusConflict, map[string]string{"error": found.Name + " is stopped already; reopen the dialog"})
+			// Stop
+			return
+		}
+		// Keep it
+		chosen = append(chosen, *found)
+	}
+	// Take the lock that the icons use
+	lk, holder, err := takeVllmLock(vllmLockPath(cfg), "unload")
+	// A lock file that cannot be opened
+	if err != nil {
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "cannot open the vLLM lock file: " + err.Error()})
+		// Stop
+		return
+	}
+	// Another vLLM action runs
+	if lk == nil {
+		// Refuse and say who
+		writeJSON(w, http.StatusConflict, map[string]string{"error": holder + " holds the vLLM lock; wait until it finishes"})
+		// Stop
+		return
+	}
+	// The unload checks again with the lock in our hand
+	for _, m := range chosen {
+		// Our lock is ours, so the holder is empty
+		if _, ok := checkUnload(cfg, st, nil, m, ""); !ok {
+			// Let the lock go
+			lk.release()
+			// Refuse
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "the checks no longer allow stopping " + m.Name + "; reopen the dialog to see why"})
+			// Stop
+			return
+		}
+	}
+	// A second job cannot start while one runs
+	if !s.modelRun.TryLock() {
+		// Let the vLLM lock go
+		lk.release()
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a model is loading or unloading; wait until it finishes"})
+		// Stop
+		return
+	}
+	// The names for the job
+	names := make([]string, len(chosen))
+	// Fill them
+	for i, m := range chosen {
+		// One name
+		names[i] = m.Name
+	}
+	// Record the action first: without a record nothing is changed
+	if aerr := auditf(cfg, "action=stop-vllm models=%s close=%t result=started", strings.Join(names, ","), req.Close); aerr != nil {
+		// Let the locks go
+		lk.release()
+		// The model lock too
+		s.modelRun.Unlock()
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "cannot write the audit log, so nothing was done: " + aerr.Error()})
+		// Stop
+		return
+	}
+	// Create the job
+	s.mu.Lock()
+	// Next number
+	s.jobSeq++
+	// The job: it starts with the first model
+	j := &Job{ID: s.jobSeq, Action: "unload", Model: names[0], Models: names, Closing: req.Close, State: "running", Started: time.Now()}
+	// Make it the newest
+	s.job = j
+	// Release
+	s.mu.Unlock()
+	// The job goroutine owns the model lock and the vLLM lock
+	started = true
+	// Give the change lock back now
+	s.busy.Unlock()
+	// Run in the background
+	go func() {
+		// Stop the models one after the other
+		runStopJob(cfg, chosen, lk, j)
+		// Record how it ended (best effort: the models are already stopped or not)
+		auditf(cfg, "action=stop-vllm models=%s close=%t result=%s", strings.Join(names, ","), req.Close, j.view().State)
+		// Give the locks back before anything closes
+		lk.release()
+		// The model lock too
+		s.modelRun.Unlock()
+		// Nothing more to do unless the window must close
+		if !req.Close {
+			// Done
+			return
+		}
+		// Only when every model stopped: otherwise the window stays so that the user can see what happened
+		if v := j.view(); v.State != "done" {
+			// The window stays open
+			j.mu.Lock()
+			// Tell the page
+			j.Closing = false
+			// Release
+			j.mu.Unlock()
+			// Done
+			return
+		}
+		// Record the close
+		auditf(cfg, "action=close-window after=stop-vllm")
+		// Give the page time to show the final state
+		time.Sleep(closeDelay)
+		// Close the window program (nil in tests)
+		if s.quit != nil {
+			// Say goodbye and end
+			s.quit()
+		}
+	}()
+	// Tell the page that the job runs
+	writeJSON(w, http.StatusOK, map[string]any{"started": true, "job": j.view()})
 }
 
 // handleRollback restores the newest backup after the typed word (changing)
@@ -856,6 +1159,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/model-load", s.guard(true, s.handleModelLoad))
 	// Unload a model (changing)
 	mux.HandleFunc("/api/model-unload", s.guard(true, s.handleModelUnload))
+	mux.HandleFunc("/api/model-stop", s.guard(true, s.handleModelStop))
+	mux.HandleFunc("/api/quit", s.guard(true, s.handleQuit))
 	// Return the table
 	return mux
 }
@@ -879,7 +1184,7 @@ func runGUI(cfg Config, configPath string) int {
 		return exitError
 	}
 	// Prepare the server data
-	s := &server{cfg: cfg, configPath: configPath, token: token}
+	s := &server{cfg: cfg, configPath: configPath, token: token, quit: func() { fmt.Println("opti-GPU window closed from the page"); os.Exit(exitOK) }}
 	// Open the local port
 	ln, err := net.Listen("tcp", cfg.ListenAddress)
 	// A port that cannot be opened stops the window
