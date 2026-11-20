@@ -94,8 +94,18 @@ func TestPlanRunningBiggerThanSizes(t *testing.T) {
 	in.Planned = []float64{30}
 	// Run the calculation
 	res, _ := ComputeBudget(in)
-	// The running row carries the remark and only the margin as headroom
-	if res.Plan[0].Note == "" || !close2(res.Plan[0].NeedGiB, 1) {
+	// The running row (boxes come in order, so it is not the first row) carries the remark and only the margin as headroom
+	var run PlanRow
+	// Find it
+	for _, r := range res.Plan {
+		// The running row
+		if r.Kind == "running" {
+			// Keep it
+			run = r
+		}
+	}
+	// Check it
+	if run.Note == "" || !close2(run.NeedGiB, 1) || run.Box != 0 {
 		// Report the wrong row
 		t.Fatalf("unexpected plan: %+v", res.Plan)
 	}

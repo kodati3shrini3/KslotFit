@@ -26,8 +26,9 @@ const maxPlanRows = 12
 
 // RunningPod is one running workload with its measured GPU memory
 type RunningPod struct {
-	Name string  // namespace/name of the pod
-	GiB  float64 // GPU memory measured for it now
+	Name    string  // namespace/name of the pod
+	GiB     float64 // GPU memory measured for it now
+	NeedGiB float64 // memory its model asks for by its own setting (0 when unknown); it decides the box, so a model never hops to another box
 }
 
 // PlanRow is one line of the plan: a running workload, a planned workload or the remainder
@@ -41,6 +42,7 @@ type PlanRow struct {
 	Fits        bool    // true when the free memory covers it
 	Note        string  // short remark for the page
 	LeftGiB     float64 // free memory left after this row (what the helper in Settings shows while typing)
+	Box         int     // number of the box: the position of its size in plannedGiB (the rest has the next number; 0 for a running workload that no box holds)
 }
 
 // BudgetInput holds every number the budget needs; all come from settings or live readings
@@ -60,6 +62,7 @@ type BudgetInput struct {
 	CurrentReplicas int          // number of slots configured right now in the ConfigMap
 	Ceiling         int          // highest number of slots the user allows; 0 means automatic (the system decides)
 	HardMax         int          // upper limit of the calculated ceiling (setting)
+	Layout          bool         // true: plan the whole layout (running boxes count with their full size) instead of what is free right now; used by the helper in Settings
 }
 
 // BudgetResult holds the answers of the budget calculation
@@ -191,10 +194,22 @@ func ComputeBudget(in BudgetInput) (BudgetResult, error) {
 func planSlots(in BudgetInput, out *BudgetResult) int {
 	// The free memory that is left while the plan is built (negative when over-committed)
 	rem := out.FreeGiB
+	// The layout view starts from the whole room: what is free plus what the running workloads hold
+	if in.Layout {
+		// Add the measured memory of every running workload
+		for _, r := range in.Running {
+			// One more share of the room
+			rem += r.GiB
+		}
+	}
+	// The memory that decides the box of a running workload: its model's own need when known, else what is measured
+	key := func(r RunningPod) float64 { return math.Max(r.GiB, r.NeedGiB) }
+	// The room at the start, for the cumulative figures in the end
+	start := rem
 	// Running workloads in order of size, biggest first, so that each takes the smallest planned size that holds it
 	running := append([]RunningPod(nil), in.Running...)
 	// Sort them
-	sort.SliceStable(running, func(i, j int) bool { return running[i].GiB > running[j].GiB })
+	sort.SliceStable(running, func(i, j int) bool { return key(running[i]) > key(running[j]) })
 	// Which planned sizes are taken by a running workload
 	taken := make([]bool, len(in.Planned))
 	// One row per running workload
@@ -204,7 +219,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 		// Look at every planned size
 		for i, p := range in.Planned {
 			// Skip sizes already taken and sizes that are too small
-			if taken[i] || p < r.GiB {
+			if taken[i] || p < key(r) {
 				// Next size
 				continue
 			}
@@ -221,12 +236,22 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 			// Take the planned size
 			taken[best] = true
 			// Remember it for the page
-			row.PlannedGiB = in.Planned[best]
-			// Headroom = planned size minus measured memory, plus the margin
+			row.PlannedGiB, row.Box = in.Planned[best], best+1
+			// Headroom = planned size minus measured memory, plus the margin; the layout view counts the full box
 			row.NeedGiB = in.Planned[best] - r.GiB + planMarginGiB
+			// The layout view
+			if in.Layout {
+				// The whole box and its margin
+				row.NeedGiB = in.Planned[best] + planMarginGiB
+			}
 		} else {
 			// No planned size holds it: only the margin stays free
 			row.NeedGiB = planMarginGiB
+			// The layout view counts what it holds
+			if in.Layout {
+				// Measured memory and margin
+				row.NeedGiB = r.GiB + planMarginGiB
+			}
 			// Say so when sizes were typed
 			if len(in.Planned) > 0 {
 				// The plan is too small for this workload
@@ -254,7 +279,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 		// Show the first rows of the default plan
 		for k := 0; k < added && k < maxPlanRows; k++ {
 			// One default row
-			out.Plan = append(out.Plan, PlanRow{Kind: "planned", PlannedGiB: in.PerPodGiB, MarginGiB: planMarginGiB, NeedGiB: need, Fits: true, Note: "default size (perPodGiB)", LeftGiB: rem - float64(k+1)*need})
+			out.Plan = append(out.Plan, PlanRow{Kind: "planned", PlannedGiB: in.PerPodGiB, MarginGiB: planMarginGiB, NeedGiB: need, Fits: true, Note: "default size (perPodGiB)", LeftGiB: rem - float64(k+1)*need, Box: k + 1})
 		}
 		// Nothing more to do without typed sizes: there is no remainder slot
 		return added
@@ -269,7 +294,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 		// Memory this workload asks for: its size plus the margin
 		need := p + planMarginGiB
 		// The row of this planned workload
-		row := PlanRow{Kind: "planned", PlannedGiB: p, MarginGiB: planMarginGiB, NeedGiB: need}
+		row := PlanRow{Kind: "planned", PlannedGiB: p, MarginGiB: planMarginGiB, NeedGiB: need, Box: i + 1}
 		// It fits when the memory left covers it
 		if need <= rem+1e-9 {
 			// Take its memory
@@ -290,7 +315,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 	// The last slot is what is left, with its margin taken off
 	size := rem - planMarginGiB
 	// The row of the remainder
-	row := PlanRow{Kind: "remainder", MarginGiB: planMarginGiB, NeedGiB: math.Max(rem, 0), LeftGiB: math.Max(rem, 0)}
+	row := PlanRow{Kind: "remainder", MarginGiB: planMarginGiB, NeedGiB: math.Max(rem, 0), LeftGiB: math.Max(rem, 0), Box: len(in.Planned) + 1}
 	// It counts as a slot when it is big enough to be useful
 	if size >= minRemainderGiB {
 		// Show its size
@@ -305,6 +330,33 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 	}
 	// Keep the row
 	out.Plan = append(out.Plan, row)
+	// Show the rows in box order, so that a box keeps its place whatever is loaded or unloaded (a workload that no box holds comes before the rest)
+	rank := func(r PlanRow) float64 {
+		// A running workload without a box
+		if r.Kind == "running" && r.Box == 0 {
+			// Between the typed boxes and the rest
+			return float64(len(in.Planned)) + 0.5
+		}
+		// Boxes by their number
+		return float64(r.Box)
+	}
+	// Sort (stable, so equal ranks keep their order)
+	sort.SliceStable(out.Plan, func(i, j int) bool { return rank(out.Plan[i]) < rank(out.Plan[j]) })
+	// The memory left after each row, in the order shown (the end value is the same as before)
+	left := start
+	// Walk the rows
+	for i := range out.Plan {
+		// Running rows and planned rows that fit take their memory
+		if out.Plan[i].Kind == "running" || (out.Plan[i].Kind == "planned" && out.Plan[i].Fits) {
+			// Take it
+			left -= out.Plan[i].NeedGiB
+			// Show what is left
+			out.Plan[i].LeftGiB = left
+		} else if out.Plan[i].Kind == "planned" {
+			// A box that does not fit leaves the memory as it is
+			out.Plan[i].LeftGiB = left
+		}
+	}
 	// A box that did not fit is not lost: its memory is in the remainder slot, so say so
 	if out.RemainderGiB > 0 {
 		// Look at every row

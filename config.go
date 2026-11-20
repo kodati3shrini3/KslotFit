@@ -11,7 +11,9 @@ import (
 	"encoding/json" // json reads the settings file
 	"errors"        // errors recognises a missing file
 	"fmt"           // fmt builds error messages
+	"io"            // io names the end-of-input errors
 	"os"            // os reads the settings file
+	"strings"       // strings checks the model selector
 )
 
 // Config holds all optiGPU settings
@@ -45,6 +47,10 @@ type Config struct {
 	LogFile               string    `json:"logFile"`               // log file with timestamps
 	KubectlPath           string    `json:"kubectlPath"`           // kubectl program to call
 	NvidiaSmiPath         string    `json:"nvidiaSmiPath"`         // nvidia-smi program to call
+	VllmSelector          string    `json:"vllmSelector"`          // labels that mark a vLLM model server (same as the Start/Stop vLLM scripts)
+	VllmLockFile          string    `json:"vllmLockFile"`          // lock file shared with the Start/Stop vLLM icons; empty = the folder of the user who ran sudo
+	ModelStartSeconds     int       `json:"modelStartSeconds"`     // longest wait for a loaded model to become ready
+	ModelStopSeconds      int       `json:"modelStopSeconds"`      // longest wait for an unloaded model to disappear
 }
 
 // fileConfig is the settings as they may stand in a file: the current settings plus names of removed settings, which are read and ignored
@@ -60,35 +66,39 @@ const defaultConfigPath = "/etc/optiGPU/optiGPU.json"
 func defaultConfig() Config {
 	// Return one filled settings value
 	return Config{
-		ReserveGiB:            20,                               // agreed reserve
-		SlotCeiling:           0,                                // automatic: the ceiling is calculated from the machine (decision 2026-11-20)
-		HardMaxSlots:          6,                                // limit for the suggestion (decision 2026-11-15)
-		PerPodGiB:             7,                                // placeholder until measured
-		PlannedGiB:            []float64{},                      // no sizes typed: perPodGiB is used for each planned workload
-		HeldBackGiB:           0,                                // nothing held back by default
-		MinPoolGiB:            32,                               // agreed minimum pool
-		GreenPercent:          70,                               // green zone ends at 70 percent (decision 2026-11-15)
-		RedPercent:            80,                               // red zone starts at 80 percent (decision 2026-11-15)
-		VerifyLabel:           true,                             // requirement F5
-		RequireRollbackProof:  true,                             // requirement F9
-		SettleSeconds:         20,                               // give pods 20 seconds to show a restart
-		IdleUtilPercent:       10,                               // below 10 percent compute counts as idle
-		LoadSampleSeconds:     5,                                // sample the compute for 5 seconds before a change
-		MinFreeDiskMiB:        100,                              // a backup is about 1 KiB; 100 MiB free keeps a wide safety margin
-		MemorySource:          "auto",                           // detect unified or GPU memory
-		Namespace:             "gpu-operator",                   // GPU Operator default namespace
-		ConfigMapName:         "time-slicing-config",            // ConfigMap found on the DGX
-		ConfigMapKey:          "any",                            // data key found on the DGX
-		DaemonSetName:         "nvidia-device-plugin-daemonset", // device plugin DaemonSet
-		ResourceName:          "nvidia.com/gpu",                 // GPU slot resource name
-		ListenAddress:         "127.0.0.1:8762",                 // local GUI address on the agreed port
-		CommandTimeoutSeconds: 30,                               // one call may take 30 seconds
-		RolloutTimeoutSeconds: 300,                              // restart may take 5 minutes
-		RefreshSeconds:        5,                                // GUI refresh every 5 seconds
-		BackupDir:             "/var/backups/optiGPU",           // root-only backup folder
-		LogFile:               "/var/log/optiGPU/optiGPU.log",   // log file location
-		KubectlPath:           "kubectl",                        // kubectl from the PATH
-		NvidiaSmiPath:         "nvidia-smi",                     // nvidia-smi from the PATH
+		ReserveGiB:            20,                                                                                // agreed reserve
+		SlotCeiling:           0,                                                                                 // automatic: the ceiling is calculated from the machine (decision 2026-11-20)
+		HardMaxSlots:          6,                                                                                 // limit for the suggestion (decision 2026-11-15)
+		PerPodGiB:             7,                                                                                 // placeholder until measured
+		PlannedGiB:            []float64{},                                                                       // no sizes typed: perPodGiB is used for each planned workload
+		HeldBackGiB:           0,                                                                                 // nothing held back by default
+		MinPoolGiB:            32,                                                                                // agreed minimum pool
+		GreenPercent:          70,                                                                                // green zone ends at 70 percent (decision 2026-11-15)
+		RedPercent:            80,                                                                                // red zone starts at 80 percent (decision 2026-11-15)
+		VerifyLabel:           true,                                                                              // requirement F5
+		RequireRollbackProof:  true,                                                                              // requirement F9
+		SettleSeconds:         20,                                                                                // give pods 20 seconds to show a restart
+		IdleUtilPercent:       10,                                                                                // below 10 percent compute counts as idle
+		LoadSampleSeconds:     5,                                                                                 // sample the compute for 5 seconds before a change
+		MinFreeDiskMiB:        100,                                                                               // a backup is about 1 KiB; 100 MiB free keeps a wide safety margin
+		MemorySource:          "auto",                                                                            // detect unified or GPU memory
+		Namespace:             "gpu-operator",                                                                    // GPU Operator default namespace
+		ConfigMapName:         "time-slicing-config",                                                             // ConfigMap found on the DGX
+		ConfigMapKey:          "any",                                                                             // data key found on the DGX
+		DaemonSetName:         "nvidia-device-plugin-daemonset",                                                  // device plugin DaemonSet
+		ResourceName:          "nvidia.com/gpu",                                                                  // GPU slot resource name
+		ListenAddress:         "127.0.0.1:8762",                                                                  // local GUI address on the agreed port
+		CommandTimeoutSeconds: 30,                                                                                // one call may take 30 seconds
+		RolloutTimeoutSeconds: 300,                                                                               // restart may take 5 minutes
+		RefreshSeconds:        5,                                                                                 // GUI refresh every 5 seconds
+		BackupDir:             "/var/backups/optiGPU",                                                            // root-only backup folder
+		LogFile:               "/var/log/optiGPU/optiGPU.log",                                                    // log file location
+		KubectlPath:           "kubectl",                                                                         // kubectl from the PATH
+		NvidiaSmiPath:         "nvidia-smi",                                                                      // nvidia-smi from the PATH
+		VllmSelector:          "app.kubernetes.io/part-of=vllm-stack,app.kubernetes.io/component=serving-engine", // labels the Helm chart puts on each model
+		VllmLockFile:          "",                                                                                // empty: find the lock file of the Start/Stop vLLM icons
+		ModelStartSeconds:     900,                                                                               // a model may take 15 minutes to load
+		ModelStopSeconds:      180,                                                                               // a model may take 3 minutes to stop
 	}
 }
 
@@ -185,6 +195,11 @@ func (c Config) validate() error {
 		// Report the problem
 		return errors.New("minFreeDiskMiB must not be negative")
 	}
+	// The model waits must be positive and the selector must not be empty
+	if c.ModelStartSeconds < 1 || c.ModelStopSeconds < 1 || strings.TrimSpace(c.VllmSelector) == "" {
+		// Report the problem
+		return errors.New("modelStartSeconds and modelStopSeconds must be at least 1 and vllmSelector must not be empty")
+	}
 	// Names and paths must not be empty
 	for _, v := range []string{c.Namespace, c.ConfigMapName, c.ConfigMapKey, c.DaemonSetName, c.ResourceName, c.ListenAddress, c.BackupDir, c.LogFile, c.KubectlPath, c.NvidiaSmiPath} {
 		// Check one value
@@ -195,4 +210,36 @@ func (c Config) validate() error {
 	}
 	// All settings are sensible
 	return nil
+}
+
+// friendlySettingsError turns the technical message of the JSON reader into a sentence that names the setting and says what is wrong
+func friendlySettingsError(err error) string {
+	// The reader found a setting name that does not exist
+	if strings.HasPrefix(err.Error(), "json: unknown field ") {
+		// Cut the name out of the message
+		name := strings.TrimPrefix(err.Error(), "json: unknown field ")
+		// Explain it
+		return "unknown setting " + name + ": the window sent a name that opti-GPU does not have. This is a fault of the window, not of your values"
+	}
+	// The reader found a value of the wrong kind
+	var te *json.UnmarshalTypeError
+	// Say which setting and what kind it wants
+	if errors.As(err, &te) {
+		// The kind that the setting wants, in plain words
+		want := map[string]string{"float64": "a number", "int": "a whole number", "string": "text", "bool": "true or false", "[]float64": "a list of numbers"}[te.Type.String()]
+		// An unknown kind is named as the reader sees it
+		if want == "" {
+			// Use the technical name
+			want = te.Type.String()
+		}
+		// The sentence
+		return "setting " + te.Field + " needs " + want + " but got " + te.Value
+	}
+	// The text is broken or empty
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		// Say so
+		return "the window sent no settings or cut them off"
+	}
+	// Anything else keeps its own words
+	return err.Error()
 }
