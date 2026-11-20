@@ -30,7 +30,6 @@ func sample() BudgetInput {
 		PerPodGiB:       7,     // placeholder for the embedding model
 		GreenPercent:    70,    // green zone limit chosen by the user
 		RedPercent:      80,    // red zone limit chosen by the user
-		SpareSlots:      1,     // one spare slot chosen by the user
 		SlotsInUse:      1,     // one model pod holds a slot
 		CurrentReplicas: 2,     // ConfigMap value today
 		Ceiling:         4,     // ceiling raised to 4 for the tests
@@ -54,8 +53,8 @@ func TestFitsGreenZone(t *testing.T) {
 		// Report the wrong values
 		t.Fatalf("unexpected memory result: %+v", res)
 	}
-	// 3 extra pods fit; total 4; suggestion 4 = 3 usable + 1 spare; proposal 4 (ceiling 4)
-	if res.ExtraPods != 3 || res.FitTotal != 4 || res.Suggested != 4 || res.Spare != 1 || res.Usable != 3 || res.Proposed != 4 {
+	// 3 extra workloads of 7 GiB + 1 GiB margin fit (24 of 27.8 GiB); total 4; suggestion 4; proposal 4 (ceiling 4)
+	if res.ExtraPods != 3 || res.FitTotal != 4 || res.Suggested != 4 || res.Proposed != 4 {
 		// Report the wrong values
 		t.Fatalf("unexpected slot result: %+v", res)
 	}
@@ -74,8 +73,8 @@ func TestBothModelsLeaveNoGreenRoom(t *testing.T) {
 	in.AvailGiB, in.RunningGiB, in.SlotsInUse = 29.7, 65.6, 2
 	// Run the calculation
 	res, _ := ComputeBudget(in)
-	// 75.6% is amber; no extra pod fits; the suggestion stays at 2 without a spare
-	if res.Zone != "amber" || res.ExtraPods != 0 || res.Suggested != 2 || res.Spare != 0 || !res.OverCommitted {
+	// 75.6% is amber; no extra pod fits; the suggestion stays at the slots in use
+	if res.Zone != "amber" || res.ExtraPods != 0 || res.Suggested != 2 || !res.OverCommitted {
 		// Report the wrong values
 		t.Fatalf("unexpected result: %+v", res)
 	}
@@ -94,8 +93,8 @@ func TestReserveCanBeTheLimit(t *testing.T) {
 	in.ReserveGiB = 50
 	// Run the calculation
 	res, _ := ComputeBudget(in)
-	// Free memory must be 14.3 GiB, so 2 extra pods fit
-	if !close2(res.FreeGiB, 14.3) || res.ExtraPods != 2 {
+	// Free memory must be 14.3 GiB, so 1 extra workload of 7 + 1 GiB fits (a second would need 16 GiB)
+	if !close2(res.FreeGiB, 14.3) || res.ExtraPods != 1 {
 		// Report the wrong values
 		t.Fatalf("unexpected result: %+v", res)
 	}
@@ -116,16 +115,16 @@ func TestHeldBack(t *testing.T) {
 	}
 }
 
-// TestHardMaxAndSpare checks the cap of 6 and that the spare never eats a slot in use
-func TestHardMaxAndSpare(t *testing.T) {
+// TestHardMax checks the cap of 6 on the calculated ceiling
+func TestHardMax(t *testing.T) {
 	// Take the sample numbers
 	in := sample()
 	// Tiny pods so that many would fit
 	in.PerPodGiB = 1
 	// Run the calculation
 	res, _ := ComputeBudget(in)
-	// 27 extra pods fit, but the suggestion is capped at 6 = 5 usable + 1 spare
-	if res.FitTotal != 28 || res.Suggested != 6 || res.Spare != 1 || res.Usable != 5 {
+	// 13 extra workloads of 1 GiB + 1 GiB margin fit (26 of 27.8 GiB), but the calculated ceiling is capped at 6
+	if res.FitTotal != 14 || res.Suggested != 6 || res.Proposed != 4 {
 		// Report the wrong values
 		t.Fatalf("unexpected result: %+v", res)
 	}
@@ -134,11 +133,11 @@ func TestHardMaxAndSpare(t *testing.T) {
 // TestOwnGpuMemory checks a GPU with its own memory (not a shared pool)
 func TestOwnGpuMemory(t *testing.T) {
 	// A 48 GiB GPU with one 20 GiB model, 4 GiB reserve and 7 GiB pods
-	in := BudgetInput{PoolGiB: 48, RunningGiB: 20, ReserveGiB: 4, PerPodGiB: 7, GreenPercent: 70, RedPercent: 80, SpareSlots: 1, SlotsInUse: 1, CurrentReplicas: 1, Ceiling: 4, HardMax: 6}
+	in := BudgetInput{PoolGiB: 48, RunningGiB: 20, ReserveGiB: 4, PerPodGiB: 7, GreenPercent: 70, RedPercent: 80, SlotsInUse: 1, CurrentReplicas: 1, Ceiling: 4, HardMax: 6}
 	// Run the calculation
 	res, _ := ComputeBudget(in)
-	// Reserve room 24 GiB, green room 13.6 GiB, so 1 extra pod fits: suggestion 2 = 1 usable + 1 spare
-	if !close2(res.RoomReserveGiB, 24) || !close2(res.RoomGreenGiB, 13.6) || res.ExtraPods != 1 || res.Suggested != 2 || res.Usable != 1 {
+	// Reserve room 24 GiB, green room 13.6 GiB, so 1 extra workload of 7 + 1 GiB fits: suggestion 2
+	if !close2(res.RoomReserveGiB, 24) || !close2(res.RoomGreenGiB, 13.6) || res.ExtraPods != 1 || res.Suggested != 2 {
 		// Report the wrong values
 		t.Fatalf("unexpected result: %+v", res)
 	}

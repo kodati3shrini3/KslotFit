@@ -1,6 +1,7 @@
-// Step G-3.2 (rewritten in G-3.6b): optiGPU budget calculation
+// Step G-3.2 (rewritten in G-3.6b, G-10.1): optiGPU budget calculation
 // Simple description: works out how many GPU time-slices (slots) fit in memory
-// while the machine stays in the green zone and one slot stays spare.
+// while the machine stays in the green zone. Every workload has its own size:
+// running ones as measured, planned ones as typed, and the last slot is what is left.
 // This file only does arithmetic. It reads nothing and changes nothing.
 
 // Package main holds the whole optiGPU tool in one package (KISS)
@@ -11,41 +12,72 @@ import (
 	"errors" // errors builds the refusal messages
 	"fmt"    // fmt formats numbers into the refusal messages
 	"math"   // math rounds down and picks the smaller of two numbers
+	"sort"   // sort puts the running workloads in order of size
 )
+
+// planMarginGiB is added to every workload in the plan, so that memory is not pushed to its limit (fixed for now)
+const planMarginGiB = 1.0
+
+// minRemainderGiB is the smallest size the leftover memory must have, after its margin, to count as a slot
+const minRemainderGiB = 1.0
+
+// maxPlanRows limits how many default rows the plan table shows when no sizes are typed
+const maxPlanRows = 12
+
+// RunningPod is one running workload with its measured GPU memory
+type RunningPod struct {
+	Name string  // namespace/name of the pod
+	GiB  float64 // GPU memory measured for it now
+}
+
+// PlanRow is one line of the plan: a running workload, a planned workload or the remainder
+type PlanRow struct {
+	Kind        string  // running, planned or remainder
+	Name        string  // pod name (running rows only)
+	PlannedGiB  float64 // size in the plan; for a running row the planned size it was matched to (0 when none)
+	MeasuredGiB float64 // measured memory (running rows only)
+	MarginGiB   float64 // margin added to this row
+	NeedGiB     float64 // memory this row asks from the free memory now
+	Fits        bool    // true when the free memory covers it
+	Note        string  // short remark for the page
+	LeftGiB     float64 // free memory left after this row (what the helper in Settings shows while typing)
+}
 
 // BudgetInput holds every number the budget needs; all come from settings or live readings
 type BudgetInput struct {
-	PoolGiB         float64 // total memory pool of the machine in GiB (shared pool or GPU memory)
-	Unified         bool    // true: CPU and GPU share one pool (for example DGX Spark)
-	AvailGiB        float64 // memory the system reports as available (shared pool only)
-	ReserveGiB      float64 // memory that must always stay free
-	RunningGiB      float64 // GPU memory used right now by GPU processes (from nvidia-smi)
-	HeldBackGiB     float64 // memory held back for models that are stopped but expected to start
-	PerPodGiB       float64 // planned memory for each new GPU pod
-	GreenPercent    float64 // a split may fill memory only up to this share of the pool
-	RedPercent      float64 // from this share of the pool on the machine is in the red zone
-	SpareSlots      int     // slots that are always kept empty, with their memory
-	SlotsInUse      int     // number of GPU slots that pods are using right now
-	CurrentReplicas int     // number of slots configured right now in the ConfigMap
-	Ceiling         int     // highest number of slots the user allows (setting, default 2)
-	HardMax         int     // upper limit for the suggestion only (setting)
+	PoolGiB         float64      // total memory pool of the machine in GiB (shared pool or GPU memory)
+	Unified         bool         // true: CPU and GPU share one pool (for example DGX Spark)
+	AvailGiB        float64      // memory the system reports as available (shared pool only)
+	ReserveGiB      float64      // memory that must always stay free
+	RunningGiB      float64      // GPU memory used right now by GPU processes (from nvidia-smi)
+	HeldBackGiB     float64      // memory held back for models that are stopped but expected to start
+	PerPodGiB       float64      // default size of a planned workload when no sizes are typed
+	GreenPercent    float64      // a split may fill memory only up to this share of the pool
+	RedPercent      float64      // from this share of the pool on the machine is in the red zone
+	Running         []RunningPod // running workloads with their measured GPU memory
+	Planned         []float64    // sizes in GiB of the workloads that are planned (typed by the user); empty means PerPodGiB for each
+	SlotsInUse      int          // number of GPU slots that pods are using right now
+	CurrentReplicas int          // number of slots configured right now in the ConfigMap
+	Ceiling         int          // highest number of slots the user allows; 0 means automatic (the system decides)
+	HardMax         int          // upper limit of the calculated ceiling (setting)
 }
 
 // BudgetResult holds the answers of the budget calculation
 type BudgetResult struct {
-	UsedGiB        float64 // memory in use right now
-	UsedPercent    float64 // memory in use right now as a share of the pool
-	Zone           string  // green, amber or red for the memory in use right now
-	RoomReserveGiB float64 // room left when the reserve and held-back memory stay free
-	RoomGreenGiB   float64 // room left before memory leaves the green zone
-	FreeGiB        float64 // memory for new pods: the smaller of the two rooms
-	ExtraPods      int     // number of new pods that fit into the free memory
-	FitTotal       int     // slots in use plus the extra pods that fit (memory limit)
-	Proposed       int     // FitTotal capped at the user's ceiling (what optiGPU proposes)
-	Suggested      int     // FitTotal capped at HardMax (a hint for the ceiling), spare included
-	Spare          int     // how many of the suggested slots should stay empty
-	Usable         int     // suggested slots minus the spare ones
-	OverCommitted  bool    // true when there is no room at all before adding anything
+	UsedGiB        float64   // memory in use right now
+	UsedPercent    float64   // memory in use right now as a share of the pool
+	Zone           string    // green, amber or red for the memory in use right now
+	RoomReserveGiB float64   // room left when the reserve and held-back memory stay free
+	RoomGreenGiB   float64   // room left before memory leaves the green zone
+	FreeGiB        float64   // memory for new pods: the smaller of the two rooms
+	ExtraPods      int       // number of extra slots that fit into the free memory (planned workloads that fit, plus the remainder slot)
+	FitTotal       int       // slots in use plus the extra pods that fit (memory limit)
+	Proposed       int       // FitTotal capped at the user's ceiling, or at HardMax when the ceiling is automatic (what optiGPU proposes)
+	Suggested      int       // FitTotal capped at HardMax: the calculated ceiling
+	Auto           bool      // true when the ceiling is automatic (no number typed by the user)
+	RemainderGiB   float64   // size of the last slot: what is left after the plan, margin taken off (0 when too small)
+	Plan           []PlanRow // the plan: running workloads, planned workloads and the remainder
+	OverCommitted  bool      // true when there is no room at all before adding anything
 }
 
 // ErrNoAction says the wanted value equals the current value, so nothing is to be done
@@ -91,9 +123,17 @@ func ComputeBudget(in BudgetInput) (BudgetResult, error) {
 		return BudgetResult{}, errors.New("zone limits must satisfy 0 < green <= red <= 100")
 	}
 	// Refuse negative slot counts for the same reason
-	if in.SlotsInUse < 0 || in.Ceiling < 0 || in.HardMax < 0 || in.SpareSlots < 0 {
+	if in.SlotsInUse < 0 || in.Ceiling < 0 || in.HardMax < 0 {
 		// Return an empty result and a clear error
 		return BudgetResult{}, errors.New("slot values must not be negative")
+	}
+	// Refuse planned sizes of zero or less, because a workload needs memory
+	for _, p := range in.Planned {
+		// One bad size is enough
+		if p <= 0 {
+			// Return an empty result and a clear error
+			return BudgetResult{}, errors.New("every planned size must be greater than 0 GiB")
+		}
 	}
 	// Prepare an empty result to fill in
 	var out BudgetResult
@@ -121,26 +161,163 @@ func ComputeBudget(in BudgetInput) (BudgetResult, error) {
 	if out.FreeGiB < 0 {
 		// Remember the shortage so the report can warn about it
 		out.OverCommitted = true
-	} else {
-		// Extra pods = free memory divided by per-pod memory, rounded down
-		out.ExtraPods = int(math.Floor(out.FreeGiB / in.PerPodGiB))
 	}
-	// Total that fits = slots already in use plus the extra pods (the user's budget rule)
-	out.FitTotal = in.SlotsInUse + out.ExtraPods
-	// Proposed value = the total that fits, capped at the user's ceiling
-	out.Proposed = minInt(out.FitTotal, in.Ceiling)
+	// Build the plan and count the extra slots that fit
+	added := planSlots(in, &out)
+	// Extra slots = planned workloads that fit, plus the remainder slot
+	out.ExtraPods = added
+	// Total that fits = slots already in use plus the extra slots (the user's budget rule)
+	out.FitTotal = in.SlotsInUse + added
+	// The ceiling in use: the user's number, or the hard maximum when it is automatic
+	limit := in.Ceiling
+	// Zero means automatic
+	if limit == 0 {
+		// The system decides, within the hard maximum
+		limit, out.Auto = in.HardMax, true
+	}
+	// Proposed value = the total that fits, capped at the ceiling in use
+	out.Proposed = minInt(out.FitTotal, limit)
 	// The proposal must never drop below the slots in use (requirement F7)
 	out.Proposed = maxInt(out.Proposed, in.SlotsInUse)
 	// Suggested ceiling = the total that fits, capped at the hard maximum
 	out.Suggested = minInt(out.FitTotal, in.HardMax)
 	// The suggestion must also never drop below the slots in use
 	out.Suggested = maxInt(out.Suggested, in.SlotsInUse)
-	// The spare comes out of the empty slots of the suggestion, never out of slots in use
-	out.Spare = minInt(in.SpareSlots, out.Suggested-in.SlotsInUse)
-	// The usable slots are the suggested ones without the spare
-	out.Usable = out.Suggested - out.Spare
 	// Return the filled result without an error
 	return out, nil
+}
+
+// planSlots fills the plan of the result and returns how many extra slots fit
+func planSlots(in BudgetInput, out *BudgetResult) int {
+	// The free memory that is left while the plan is built (negative when over-committed)
+	rem := out.FreeGiB
+	// Running workloads in order of size, biggest first, so that each takes the smallest planned size that holds it
+	running := append([]RunningPod(nil), in.Running...)
+	// Sort them
+	sort.SliceStable(running, func(i, j int) bool { return running[i].GiB > running[j].GiB })
+	// Which planned sizes are taken by a running workload
+	taken := make([]bool, len(in.Planned))
+	// One row per running workload
+	for _, r := range running {
+		// Find the smallest free planned size that is at least as big as the measured memory
+		best := -1
+		// Look at every planned size
+		for i, p := range in.Planned {
+			// Skip sizes already taken and sizes that are too small
+			if taken[i] || p < r.GiB {
+				// Next size
+				continue
+			}
+			// Keep the smallest one that holds the workload
+			if best < 0 || p < in.Planned[best] {
+				// A better match
+				best = i
+			}
+		}
+		// The row of this running workload
+		row := PlanRow{Kind: "running", Name: r.Name, MeasuredGiB: r.GiB, MarginGiB: planMarginGiB, Fits: true}
+		// A matched size: the room it may still grow into, plus the margin, stays free
+		if best >= 0 {
+			// Take the planned size
+			taken[best] = true
+			// Remember it for the page
+			row.PlannedGiB = in.Planned[best]
+			// Headroom = planned size minus measured memory, plus the margin
+			row.NeedGiB = in.Planned[best] - r.GiB + planMarginGiB
+		} else {
+			// No planned size holds it: only the margin stays free
+			row.NeedGiB = planMarginGiB
+			// Say so when sizes were typed
+			if len(in.Planned) > 0 {
+				// The plan is too small for this workload
+				row.Note = "bigger than every free planned size"
+			}
+		}
+		// The headroom comes out of the free memory
+		rem -= row.NeedGiB
+		// Remember what is left after this row
+		row.LeftGiB = rem
+		// Keep the row
+		out.Plan = append(out.Plan, row)
+	}
+	// Extra slots that fit
+	added := 0
+	// No sizes typed: every planned workload has the default size
+	if len(in.Planned) == 0 {
+		// How many default workloads fit (each needs its size plus the margin)
+		need := in.PerPodGiB + planMarginGiB
+		// Count only when there is room
+		if rem > 0 {
+			// Whole workloads only
+			added = int(math.Floor(rem / need))
+		}
+		// Show the first rows of the default plan
+		for k := 0; k < added && k < maxPlanRows; k++ {
+			// One default row
+			out.Plan = append(out.Plan, PlanRow{Kind: "planned", PlannedGiB: in.PerPodGiB, MarginGiB: planMarginGiB, NeedGiB: need, Fits: true, Note: "default size (perPodGiB)", LeftGiB: rem - float64(k+1)*need})
+		}
+		// Nothing more to do without typed sizes: there is no remainder slot
+		return added
+	}
+	// Typed sizes: try the ones that no running workload has taken, in the order typed
+	for i, p := range in.Planned {
+		// A size taken by a running workload is already in the plan
+		if taken[i] {
+			// Next size
+			continue
+		}
+		// Memory this workload asks for: its size plus the margin
+		need := p + planMarginGiB
+		// The row of this planned workload
+		row := PlanRow{Kind: "planned", PlannedGiB: p, MarginGiB: planMarginGiB, NeedGiB: need}
+		// It fits when the memory left covers it
+		if need <= rem+1e-9 {
+			// Take its memory
+			rem -= need
+			// It fits
+			row.Fits = true
+			// One more slot
+			added++
+		} else {
+			// Say why it is not counted
+			row.Note = "does not fit now"
+		}
+		// Remember what is left after this row
+		row.LeftGiB = rem
+		// Keep the row
+		out.Plan = append(out.Plan, row)
+	}
+	// The last slot is what is left, with its margin taken off
+	size := rem - planMarginGiB
+	// The row of the remainder
+	row := PlanRow{Kind: "remainder", MarginGiB: planMarginGiB, NeedGiB: math.Max(rem, 0), LeftGiB: math.Max(rem, 0)}
+	// It counts as a slot when it is big enough to be useful
+	if size >= minRemainderGiB {
+		// Show its size
+		row.PlannedGiB, row.Fits, row.LeftGiB = size, true, 0
+		// Remember the size for the page
+		out.RemainderGiB = size
+		// One more slot
+		added++
+	} else {
+		// Too small to use
+		row.Note = "too small to use"
+	}
+	// Keep the row
+	out.Plan = append(out.Plan, row)
+	// A box that did not fit is not lost: its memory is in the remainder slot, so say so
+	if out.RemainderGiB > 0 {
+		// Look at every row
+		for i := range out.Plan {
+			// Only planned rows that were skipped
+			if out.Plan[i].Kind == "planned" && !out.Plan[i].Fits {
+				// Point to the remainder slot
+				out.Plan[i].Note = "does not fit now; the last slot takes what is left"
+			}
+		}
+	}
+	// Hand back the number of extra slots
+	return added
 }
 
 // CheckTarget decides whether a wanted number of slots may be applied
@@ -165,10 +342,22 @@ func CheckTarget(in BudgetInput, res BudgetResult, target int) error {
 		// Allow the reduction
 		return nil
 	}
-	// Refuse to go above the user's ceiling
-	if target > in.Ceiling {
+	// The ceiling in use: the user's number, or the hard maximum when it is automatic
+	limit := in.Ceiling
+	// Zero means automatic
+	if limit == 0 {
+		// The hard maximum is the upper limit then
+		limit = in.HardMax
+	}
+	// Refuse to go above the ceiling
+	if target > limit {
+		// Name the kind of ceiling in the reason
+		if in.Ceiling == 0 {
+			// The automatic ceiling stops at the hard maximum
+			return fmt.Errorf("refused: the maximum is %d slots (hardMaxSlots), cannot set replicas to %d", limit, target)
+		}
 		// Return the reason with both numbers
-		return fmt.Errorf("refused: ceiling is %d, cannot set replicas to %d", in.Ceiling, target)
+		return fmt.Errorf("refused: ceiling is %d, cannot set replicas to %d", limit, target)
 	}
 	// Refuse when the green zone does not fit that many slots (requirement F4)
 	if target > res.FitTotal {

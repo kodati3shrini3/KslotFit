@@ -139,6 +139,10 @@ pre { background:#2d3748; color:#e2e8f0; padding:10px; border-radius:6px; overfl
 .setrow small { color:var(--muted); }
 .setrow input:disabled { background:#f1f3f6; color:#475569; border:1px solid var(--line); cursor:not-allowed; }
 .setrow.edited input { background:#fffbeb; border-color:#d6a45e; }
+.planhelp { grid-column:1 / -1; background:#f6f8fb; border:1px solid var(--line); border-radius:6px; padding:8px 10px; font-size:0.82rem; }
+.planhelp table { width:auto; min-width:60%; margin-top:6px; }
+.planhelp .bad { color:var(--red); font-weight:600; }
+.planhelp .good { color:var(--green); font-weight:600; }
 .cell { display:flex; align-items:center; gap:6px; }
 .cell input[type=text], .cell input[type=number] { flex:1; min-width:0; }
 /* Red edit icon: unlocks one field; clicking again locks it and puts the old value back */
@@ -208,6 +212,12 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
       <table id="calc"><thead><tr><th>Step</th><th>Formula</th><th>With today's numbers</th><th>Result</th><th>Why</th></tr></thead><tbody id="calcrows"></tbody></table>
     </details>
     <div id="verdict" class="msg"></div>
+    <!-- The slot plan: what each slot is planned for, with the +1 GiB margin -->
+    <details id="planbox" open>
+      <summary>Slot plan (live): what each workload gets, with a 1 GiB margin</summary>
+      <table id="plan"><thead><tr><th>Slot</th><th>Workload</th><th>Planned size</th><th>Measured now</th><th>Memory kept for it</th><th>Result</th></tr></thead><tbody id="planrows"></tbody></table>
+      <div style="margin-top:8px"><button id="fillplan" type="button">Fill sizes from running workloads</button> <span id="planmsg" style="color:var(--muted);font-size:0.8rem"></span></div>
+    </details>
     </div>
     <h2>Memory pool</h2>
     <div class="barwrap"><div class="bar" id="bar"></div><div class="mark" id="mgreen"></div><div class="mark" id="mred"></div></div>
@@ -319,14 +329,14 @@ let dialogOffered = false;
 // Tooltip and change-dialog texts: what the setting is, what changes when it is changed, a simple example
 const TIPS = {
   reserveGiB: ["Memory that must always stay free for the system itself.", "Higher: fewer slots fit. Lower: more slots fit but the machine can run short of memory.", "Pool 121.7 GiB, reserve 20: at most 101.7 GiB can ever be used by workloads."],
-  slotCeiling: ["The most slots (replicas) you allow, whatever the memory says.", "Lower: opti-GPU never proposes more than this. Higher: it may propose more slots if memory fits.", "Ceiling 2: even if 4 workloads fit, the proposal is 2."],
-  hardMaxSlots: ["Upper limit for the suggested ceiling (the suggestion, not the allowed value).", "Lower: the suggestion is capped sooner. Higher: the suggestion can grow with free memory.", "Memory for 9 slots, hard max 6: suggestion is 6."],
-  perPodGiB: ["Planned memory for each new GPU workload (one pod each).", "Higher: fewer extra workloads fit. Lower: more fit. A wrong guess gives a wrong slot count.", "A workload needs 7 GiB, 28 GiB free: 4 extra workloads fit; at 14 GiB only 2."],
+  slotCeiling: ["Your own cap on the number of slots. 0 = automatic: opti-GPU calculates the ceiling from the free memory (never above hardMaxSlots).", "Above 0: opti-GPU never proposes more than this. 0: it follows what memory allows.", "Cap 2: even if 4 workloads fit, the proposal is 2. Cap 0: the proposal is 4."],
+  hardMaxSlots: ["Upper limit for the calculated ceiling (more slices do not give more compute).", "Lower: the ceiling is capped sooner. Higher: it can grow with free memory.", "Memory for 9 slots, hard max 6: the ceiling is 6."],
+  plannedGiB: ["Planned size of each workload in GiB, separated by commas (small, medium, large). The last slot is always the rest of the free memory. Empty = every workload uses perPodGiB.", "Each workload also keeps a fixed 1 GiB margin. Running workloads take the smallest size that holds them; the others are tried in the order typed.", "27, 8: one 27 GiB model, one 8 GiB model, and the remainder as a third slot."],
+  perPodGiB: ["Planned memory for each new GPU workload when plannedGiB is empty (a 1 GiB margin is added to each).", "Higher: fewer extra workloads fit. Lower: more fit. Ignored while plannedGiB holds sizes.", "A workload needs 7 GiB (+1 margin), 32 GiB free: 4 extra workloads fit; at 15 GiB only 2."],
   heldBackGiB: ["Memory kept free for models that are stopped now but will start again.", "Higher: fewer slots proposed today, no surprise when the model returns.", "A 23 GiB model is stopped but will return: set 23."],
   minPoolGiB: ["Smallest memory pool on which opti-GPU may be installed and used.", "Higher: small machines are refused. Lower: small machines are allowed.", "Minimum 32 and the machine has 24: preflight fails."],
   greenPercent: ["A split may fill memory only up to this share of the pool (the green zone).", "Lower: safer, fewer slots. Higher: more slots, less headroom.", "Pool 100 GiB, green 70: workloads may use up to 70 GiB in total."],
   redPercent: ["From this share of the pool the machine is in the red zone (warnings).", "Lower: warnings come earlier. Higher: warnings come later.", "Red 80 on 100 GiB: 80 GiB in use shows red."],
-  spareSlots: ["Slots always kept empty, together with their memory.", "Higher: more safety, fewer usable slots. 0: no spare.", "Suggested 5, spare 1: 4 usable slots."],
   requireRollbackProof: ["A real change is refused until one rollback rehearsal has passed on this machine.", "On: the first change must be a rehearsal (change, check, restore, check). Off: real changes are allowed without that proof.", "On, nothing proven yet: the first Apply is a rehearsal and ends at the old slot number; after it passes, real changes work."],
   verifyLabel: ["After a change, write a note to the log when the node's replicas label still shows the old number.", "On or off, the change itself is never failed because of the label: gpu-feature-discovery refreshes it later, not the device plugin.", "Node offers 3 slots but the label says 2: the log notes it and the change still succeeds."],
   settleSeconds: ["Wait after the device plugin restart before workloads are checked.", "Longer: slow workloads get time to settle. Shorter: faster, but may report false failures.", "20: workloads are checked 20 seconds after the restart."],
@@ -358,14 +368,14 @@ const HELP = {
   idleUtilPercent: "GPU compute below this share counts as idle (%)",
   loadSampleSeconds: "Seconds of compute sampling before a change (seconds)",
   reserveGiB: "Memory that must always stay free (GiB)",
-  slotCeiling: "Highest number of slots you allow",
-  hardMaxSlots: "Upper limit for the suggested ceiling",
-  perPodGiB: "Planned memory for each new GPU workload (GiB)",
+  slotCeiling: "Your own cap on slots (0 = automatic, calculated from memory)",
+  hardMaxSlots: "Upper limit for the calculated ceiling",
+  plannedGiB: "Planned size of each workload in GiB, comma separated (empty = perPodGiB for each)",
+  perPodGiB: "Planned memory per workload when no sizes are typed (GiB)",
   heldBackGiB: "Memory held back for models that are stopped but will start again (GiB)",
   minPoolGiB: "Smallest memory pool on which opti-GPU may be used (GiB)",
   greenPercent: "A split may fill memory only up to this share of the pool (%)",
   redPercent: "From this share of the pool on the machine is in the red zone (%)",
-  spareSlots: "Slots always kept empty, with their memory",
   requireRollbackProof: "Require a passed rollback rehearsal before a real change",
   verifyLabel: "After a change, note in the log when the node's replicas label lags (never fails the change)",
   settleSeconds: "Wait after the restart before the workloads are checked (seconds)",
@@ -414,18 +424,18 @@ function advIcon(a) {
 // The three boxes at the top of the Apply tab: NOW, what opti-GPU ADVISES and what APPLY WOULD do with your number, each in its own colour
 function slotBoxes(a) {
   // Figures: slots now, in use, empty, proposed, what memory allows and your ceiling
-  const cur = a.state.Replicas, used = a.state.SlotsInUse, empty = Math.max(0, cur - used), prop = a.budget.Proposed, fit = a.budget.FitTotal, ceil = a.config.slotCeiling;
+  const cur = a.state.Replicas, used = a.state.SlotsInUse, empty = Math.max(0, cur - used), prop = a.budget.Proposed, fit = a.budget.FitTotal, ceil = a.config.slotCeiling > 0 ? a.config.slotCeiling : a.config.hardMaxSlots;
   // "slot" or "slots" by the number
   const sl = n => n + " slot" + (n === 1 ? "" : "s");
   // Why the proposal is what it is: the smaller of memory and ceiling
-  const why = prop === fit && fit < ceil ? "memory allows only " + fit : prop === ceil && ceil < fit ? "your slot ceiling is " + ceil : "memory allows " + fit + ", your ceiling is " + ceil;
+  const why = prop === fit && fit < ceil ? "memory allows only " + fit : prop === ceil && ceil < fit ? (a.config.slotCeiling > 0 ? "your slot ceiling is " + ceil : "the hard maximum is " + ceil) : "memory allows " + fit + ", the ceiling is " + ceil;
   // The number you want: the field if it holds a number, else the advice
   const raw = $("want").value, w = raw === "" ? prop : Number(raw), rehearse = $("rehearse").checked;
   // What Apply would do with YOUR number: the headline and one small line
   let act, actSmall;
   if (!(w >= 1)) { act = "Enter 1 or more"; actSmall = "wanted slots must be a number"; }
   else if (w < used) { act = "Refused: below " + used; actSmall = sl(used) + " in use"; }
-  else if (w > cur && w > ceil) { act = "Refused: above " + ceil; actSmall = "your slot ceiling (Settings)"; }
+  else if (w > cur && w > ceil) { act = "Refused: above " + ceil; actSmall = a.config.slotCeiling > 0 ? "your slot ceiling (Settings)" : "the hard maximum (Settings)"; }
   else if (w > cur && w > fit) { act = "Refused: above " + fit; actSmall = "memory fits only " + sl(fit); }
   else if (w < cur) { act = "Remove " + (cur - w) + " empty slot" + (cur - w === 1 ? "" : "s"); actSmall = cur + " \u2192 " + sl(w) + ", the " + used + " in use stay" + (used === 1 ? "s" : ""); }
   else if (w > cur) { act = "Add " + sl(w - cur); actSmall = cur + " \u2192 " + sl(w); }
@@ -575,8 +585,6 @@ function drawGauges(a) {
   while (slices.length < s.Replicas) slices.push(null);
   // Count the empty slices
   const empty = slices.filter(x => x === null).length;
-  // The last empty slices are the spare ones
-  const spareFrom = slices.length - Math.min(c.spareSlots, empty);
   // Start the slice row empty
   const sg = $("slicegauges"); sg.replaceChildren();
   // One gauge per slice
@@ -592,8 +600,8 @@ function drawGauges(a) {
       // Build both gauges
       inner = [cg, gauge("", share, gib(p.MemGiB), n1(share) + " % of pool, " + p.Namespace + " (" + p.Phase + ")", null, null, "mem")];
     }
-    // An empty slice is free or spare
-    else inner = [gauge("", null, i >= spareFrom ? "spare" : "free", i >= spareFrom ? "kept empty for urgent need" : "available for a new workload", null, null)];
+    // An empty slice is free
+    else inner = [gauge("", null, "free", "available for a new workload", null, null)];
     // Put the gauges into one box named after the slice, all with the same layout so that they line up
     const box = el("div", "gauge slicebox"); const sh = el("h3", "", "Slice " + (i + 1)); sh.append(el("span", "act", "ACTIVE")); box.append(sh); if (p) box.dataset.suid = p.UID;
     // The row of gauges; each keeps only its coloured top bar
@@ -676,11 +684,11 @@ function calcRows(a) {
     ["2. Room A (reserve)", uni ? "available \u2212 reserve \u2212 held back" : "pool \u2212 reserve \u2212 GPU processes \u2212 held back", uni ? n1(s.AvailGiB) + " \u2212 " + n1(c.reserveGiB) + " \u2212 " + n1(c.heldBackGiB) : n1(s.PoolGiB) + " \u2212 " + n1(c.reserveGiB) + " \u2212 " + n1(s.RunningGiB) + " \u2212 " + n1(c.heldBackGiB), gib(b.RoomReserveGiB), "The reserve (" + c.reserveGiB + " GiB) must always stay free for the system and other programs. Held back is memory promised to models that are stopped now."],
     ["3. Room B (green zone)", "green limit \u00d7 pool \u2212 in use \u2212 held back", c.greenPercent + "% \u00d7 " + n1(s.PoolGiB) + " = " + n1(greenGiB) + ";  " + n1(greenGiB) + " \u2212 " + n1(b.UsedGiB) + " \u2212 " + n1(c.heldBackGiB), gib(b.RoomGreenGiB), "A split must leave the machine in the green zone (up to " + c.greenPercent + "%). Red starts at " + c.redPercent + "%."],
     ["4. Free for new workloads", "smaller of Room A and Room B", "smaller of " + n1(b.RoomReserveGiB) + " and " + n1(b.RoomGreenGiB), gib(b.FreeGiB), "Both rules must hold at the same time, so the stricter one decides. Today that is Room " + (b.RoomGreenGiB <= b.RoomReserveGiB ? "B (green zone)" : "A (reserve)") + "."],
-    ["5. Extra workloads", "free \u00f7 memory per workload, rounded down", n1(Math.max(0, b.FreeGiB)) + " \u00f7 " + n1(c.perPodGiB), String(b.ExtraPods), "Only whole workloads count. Memory per workload (" + c.perPodGiB + " GiB) is your planning figure for one new workload." + (b.FreeGiB < 0 ? " Free is below zero, so nothing fits." : "")],
+    ["5. Extra workloads", "fill the free memory with the planned sizes, each plus a 1 GiB margin", n1(Math.max(0, b.FreeGiB)) + " GiB; " + ((c.plannedGiB || []).length ? "sizes " + c.plannedGiB.join(", ") + " GiB, then the rest" : "default " + c.perPodGiB + " GiB each"), String(b.ExtraPods) + (b.RemainderGiB > 0 ? " (last slot: " + n1(b.RemainderGiB) + " GiB)" : ""), "Running workloads keep their growth room (planned \u2212 measured + margin) free first. See the slot plan below." + (b.FreeGiB < 0 ? " Free is below zero, so nothing fits." : "")],
     ["6. Slots that fit", "slots in use + extra workloads", s.SlotsInUse + " + " + b.ExtraPods, String(b.FitTotal), "Slots that are already used stay; the extra ones are what memory still allows."],
     ["7. Suggested ceiling", "smaller of slots that fit and maximum", "smaller of " + b.FitTotal + " and " + c.hardMaxSlots, String(b.Suggested), "More slices do not give more compute, so the suggestion never goes above the maximum (" + c.hardMaxSlots + ") and never below the slots in use."],
-    ["8. Spare and usable", "spare = smaller of spare setting and empty suggested slots;  usable = suggested \u2212 spare", "spare = smaller of " + c.spareSlots + " and (" + b.Suggested + " \u2212 " + s.SlotsInUse + ");  usable = " + b.Suggested + " \u2212 " + b.Spare, b.Suggested + " = " + b.Usable + " usable + " + b.Spare + " spare", "A spare slot stays empty so that an urgent workload can start without restarting the device plugin. It is never taken from a slot in use" + (b.Spare < c.spareSlots ? ", so today there is no room for one." : ".")],
-    ["9. Proposed slots", "smaller of slots that fit and your ceiling", "smaller of " + b.FitTotal + " and " + c.slotCeiling, String(b.Proposed), "opti-GPU never proposes more than the ceiling you set (" + c.slotCeiling + "). Apply changes nothing when this equals the current value (" + s.Replicas + ")."]
+    ["8. Ceiling in use", "your cap, or automatic = the calculated ceiling", c.slotCeiling > 0 ? "your cap " + c.slotCeiling : "automatic: hard maximum " + c.hardMaxSlots, String(c.slotCeiling > 0 ? c.slotCeiling : c.hardMaxSlots), c.slotCeiling > 0 ? "You typed a cap, so the proposal never goes above it." : "No cap typed: the ceiling follows what memory allows, up to the hard maximum."],
+    ["9. Proposed slots", "smaller of slots that fit and the ceiling in use", "smaller of " + b.FitTotal + " and " + (c.slotCeiling > 0 ? c.slotCeiling : c.hardMaxSlots), String(b.Proposed), "Apply changes nothing when this equals the current value (" + s.Replicas + ")."]
   ];
   // Hand the rows back
   return rows;
@@ -698,10 +706,51 @@ function drawCalc(a) {
   // Sum the calculation up in one sentence
   const v = $("verdict");
   // No room: say so plainly
-  if (b.ExtraPods === 0) { v.className = "msg warn"; v.textContent = "Result: no room for another workload of " + c.perPodGiB + " GiB. Memory is at " + Math.round(b.UsedPercent) + "% and only " + n1(Math.max(0, b.FreeGiB)) + " GiB are left before a rule is broken."; }
+  if (b.ExtraPods === 0) { v.className = "msg warn"; v.textContent = "Result: no room for another workload. Memory is at " + Math.round(b.UsedPercent) + "% and only " + n1(Math.max(0, b.FreeGiB)) + " GiB are left before a rule is broken."; }
   // Room: say how many pods and how many slots
-  else { v.className = "msg pass"; v.textContent = "Result: " + b.ExtraPods + " more workloads of " + c.perPodGiB + " GiB fit. Slots memory allows: " + b.Suggested + " (" + b.Usable + " to use + " + b.Spare + " spare)."; }
+  else { v.className = "msg pass"; v.textContent = "Result: " + b.ExtraPods + " more workload" + (b.ExtraPods === 1 ? "" : "s") + " fit. Slots memory allows: " + b.Suggested + (b.RemainderGiB > 0 ? " (the last slot takes the rest: " + n1(b.RemainderGiB) + " GiB)." : "."); }
 }
+
+// Draw the slot plan table: one line per running workload, planned workload and the remainder
+function drawPlan(a) {
+  // Take the plan rows (empty when nothing is planned)
+  const rows = a.budget.Plan || [], body = $("planrows"); body.replaceChildren();
+  // Count the slots as they are listed
+  let n = 0;
+  // One table line per row
+  rows.forEach(r => {
+    // Running workloads are slots too; planned ones count only when they fit; the remainder when it is big enough
+    const slot = r.Kind === "running" || r.Fits ? "Slot " + (++n) : "\u2013";
+    // The name by kind
+    const who = r.Kind === "running" ? r.Name + " (running)" : r.Kind === "planned" ? "planned workload" : "the rest (remainder)";
+    // Planned size and measured memory, with dashes when not known
+    const plan = r.PlannedGiB > 0 ? n1(r.PlannedGiB) + " GiB" : "\u2013", meas = r.Kind === "running" ? n1(r.MeasuredGiB) + " GiB" : "\u2013";
+    // Memory kept: running = growth room + margin; planned = size + margin
+    const need = r.Kind === "running" ? n1(r.NeedGiB) + " GiB growth room + margin" : n1(r.NeedGiB) + " GiB (incl. " + n1(r.MarginGiB) + " margin)";
+    // Result by kind
+    const res = r.Note ? r.Note : r.Kind === "running" ? "in use" : r.Fits ? "fits" : "does not fit";
+    // Add the line
+    const tr = el("tr"); [slot, who, plan, meas, need, res].forEach(v => tr.append(el("td", "", v))); body.append(tr);
+  });
+  // No rows at all: say why the table is empty
+  if (!rows.length) { const tr = el("tr"); tr.append(el("td", "", "No workload fits and nothing is running.")); tr.firstChild.colSpan = 6; body.append(tr); }
+}
+// Fill the plannedGiB setting from the running workloads (rounded up to 0.1 GiB), then open Settings to review and save
+$("fillplan").onclick = () => {
+  // The measured sizes, biggest first
+  const sizes = ((last && last.state && last.state.Pods) || []).filter(p => p.Phase === "Running" && p.MemGiB > 0).map(p => Math.ceil(p.MemGiB * 10) / 10).sort((x, y) => y - x);
+  // Nothing running: nothing to copy
+  if (!sizes.length) { $("planmsg").textContent = "No running workload with measured memory."; return; }
+  // The settings input of the sizes
+  const inp = document.querySelector('#setform input[data-key="plannedGiB"]');
+  // The form is built after the first picture
+  if (!inp) { $("planmsg").textContent = "Settings are not loaded yet."; return; }
+  // Unlock the field, write the sizes and mark the row as edited
+  inp.disabled = false; inp.value = sizes.join(", "); inp.dispatchEvent(new Event("input")); inp.closest(".setrow").querySelector(".pen").classList.add("on");
+  // Go to Settings so that the user can adjust and save
+  $("planmsg").textContent = "Sizes copied to Settings: adjust them there and save.";
+  document.querySelector('nav button[data-tab="settings"]').click();
+};
 
 // Draw the performance tab from the last picture
 function drawPerf(a) {
@@ -720,11 +769,11 @@ function drawPerf(a) {
     // Story step 3: free memory a new workload may use
     [gib(b.FreeGiB), "free memory for new workloads", "Memory a new workload can use without leaving the green zone or touching the reserve.", ["reserveGiB = " + c.reserveGiB, "heldBackGiB = " + c.heldBackGiB, "greenPercent = " + c.greenPercent]],
     // Story step 4: how many more workloads of the planned size fit
-    [b.ExtraPods, "more workloads of " + c.perPodGiB + " GiB fit", "Free memory divided by the planned size of one workload.", ["perPodGiB = " + c.perPodGiB]],
-    // Story step 5: slots that memory allows, with the spare named (the maximum shows only when it caps the number)
-    [b.Suggested, "slots memory allows (" + b.Usable + " to use + " + b.Spare + " spare" + (b.FitTotal > b.Suggested ? ", capped at " + c.hardMaxSlots : "") + ")", "Slots in use plus the extra workloads that fit. The spare slot stays empty for urgent needs.", ["spareSlots = " + c.spareSlots, "hardMaxSlots = " + c.hardMaxSlots]],
+    [b.ExtraPods, "more workloads fit" + ((c.plannedGiB || []).length ? " (plan " + c.plannedGiB.join(" + ") + " GiB + rest)" : " of " + c.perPodGiB + " GiB"), "Free memory filled with your planned sizes (each plus a 1 GiB margin); the last slot is the rest. Without sizes: free memory divided by perPodGiB + 1.", [(c.plannedGiB || []).length ? "plannedGiB = " + c.plannedGiB.join(", ") : "perPodGiB = " + c.perPodGiB]],
+    // Story step 5: slots that memory allows (the maximum shows only when it caps the number)
+    [b.Suggested, "slots memory allows" + (b.FitTotal > b.Suggested ? " (capped at " + c.hardMaxSlots + ")" : ""), "Slots in use plus the extra workloads that fit, never above the hard maximum.", ["hardMaxSlots = " + c.hardMaxSlots]],
     // Story step 6: what opti-GPU would set; says why when your ceiling is the limit
-    [b.Proposed, "recommended slots" + (b.Proposed < b.FitTotal ? " (memory allows " + b.FitTotal + ", your limit is " + c.slotCeiling + ")" : ""), "The number opti-GPU would set: what memory allows, but never above your ceiling.", ["slotCeiling = " + c.slotCeiling]]
+    [b.Proposed, "recommended slots" + (c.slotCeiling > 0 ? (b.Proposed < b.FitTotal ? " (memory allows " + b.FitTotal + ", your cap is " + c.slotCeiling + ")" : " (your cap is " + c.slotCeiling + ")") : " (automatic ceiling)"), "The number opti-GPU would set: what memory allows, but never above your cap (when you typed one).", ["slotCeiling = " + c.slotCeiling + (c.slotCeiling > 0 ? "" : " (automatic)")]]
   ].forEach(([n, t, tip, sets], k) => {
     // Build one card
     const d = el("div", "cardbox"); d.title = tip;
@@ -759,6 +808,8 @@ function drawPerf(a) {
   $("mgreen").style.left = c.greenPercent + "%"; $("mgreen").style.borderColor = "var(--green)"; $("mred").style.left = c.redPercent + "%"; $("mred").style.borderColor = "var(--red)";
   // Show the calculation behind the cards
   drawCalc(a);
+  // Show the slot plan
+  drawPlan(a);
   // Fill the pod table
   const pods = $("pods"); pods.replaceChildren();
   // One row per GPU pod
@@ -794,7 +845,7 @@ function buildForm(a) {
     // The value decides the kind of input
     const v = a.config[k], row = el("div", "setrow"), inp = el("input"), cell = el("div", "cell");
     // True or false becomes a checkbox, a number a number field, everything else a text field
-    if (typeof v === "boolean") { inp.type = "checkbox"; inp.checked = v; } else if (typeof v === "number") { inp.type = "number"; inp.step = "any"; inp.value = v; } else { inp.type = "text"; inp.value = v; }
+    if (k === "plannedGiB") { inp.type = "text"; inp.dataset.list = "1"; inp.value = shown(v || []); inp.placeholder = "e.g. 27, 8"; } else if (typeof v === "boolean") { inp.type = "checkbox"; inp.checked = v; } else if (typeof v === "number") { inp.type = "number"; inp.step = "any"; inp.value = v; } else { inp.type = "text"; inp.value = v; }
     // Remember which setting this input belongs to; every field starts locked
     inp.dataset.key = k; inp.disabled = true;
     // Name with the tooltip icon (hover or keyboard focus shows what, impact and example)
@@ -804,17 +855,19 @@ function buildForm(a) {
     const pen = el("button", "pen", "\u270E"); pen.type = "button"; pen.title = "Edit this setting";
     pen.onclick = () => {
       // Unlock when locked; lock and restore when unlocked
-      if (inp.disabled) { inp.disabled = false; pen.classList.add("on"); inp.focus(); } else { if (inp.type === "checkbox") inp.checked = baseline[k]; else inp.value = baseline[k]; inp.disabled = true; pen.classList.remove("on"); row.classList.remove("edited"); }
+      if (inp.disabled) { inp.disabled = false; pen.classList.add("on"); inp.focus(); } else { if (inp.type === "checkbox") inp.checked = baseline[k]; else inp.value = shown(baseline[k] || ""); inp.disabled = true; pen.classList.remove("on"); row.classList.remove("edited"); }
     };
     // Mark the row as edited as soon as the value differs from the file
-    const mark = () => row.classList.toggle("edited", valueOf(inp) !== baseline[k]);
+    const mark = () => row.classList.toggle("edited", !same(valueOf(inp), baseline[k] === null && inp.dataset.list ? [] : baseline[k]));
     inp.oninput = mark; inp.onchange = mark;
     // Put name, input with pen and the short description into the row
     cell.append(inp, pen); row.append(name, cell, el("small", "", HELP[k] || "")); rows[k] = row;
+    // The sizes get a live helper: it shows the memory left after each size while the user types
+    if (k === "plannedGiB") attachPlanHelper(row, inp, pen);
   });
   // Sections with plain headings; a setting that is in no section goes to "Other"
   const groups = [
-    ["How many slots", ["slotCeiling", "hardMaxSlots", "spareSlots", "perPodGiB"]],
+    ["How many slots", ["slotCeiling", "plannedGiB", "hardMaxSlots", "perPodGiB"]],
     ["Memory and limits", ["reserveGiB", "heldBackGiB", "minPoolGiB", "greenPercent", "redPercent", "memorySource"]],
     ["Safety checks before a change", ["requireRollbackProof", "idleUtilPercent", "loadSampleSeconds", "minFreeDiskMiB", "verifyLabel"]],
     ["Waiting and timeouts", ["settleSeconds", "commandTimeoutSeconds", "rolloutTimeoutSeconds", "refreshSeconds"]],
@@ -829,6 +882,62 @@ function buildForm(a) {
   formBuilt = true;
 }
 
+// Live helper under plannedGiB: asks the program for the plan of the typed sizes and shows the memory left after each one
+function attachPlanHelper(row, inp, pen) {
+  // The box under the field, hidden while the field is locked
+  const help = el("div", "planhelp"); help.hidden = true; row.append(help);
+  // A timer so that the program is asked once the typing pauses, and a counter so that an old answer never overwrites a newer one
+  let timer = null, seq = 0;
+  // Ask and draw
+  const update = () => {
+    // Locked field: nothing to show
+    if (inp.disabled) { help.hidden = true; return; }
+    // Unlocked: show the box
+    help.hidden = false;
+    // Restart the timer
+    clearTimeout(timer);
+    // Wait for a short pause in the typing
+    timer = setTimeout(async () => {
+      // This is the newest question
+      const my = ++seq, sizes = valueOf(inp);
+      // Text that is not a number above 0 cannot be planned
+      if (sizes.some(x => !(x > 0))) { help.textContent = "Type sizes as numbers above 0, separated by commas (for example 27, 8)."; return; }
+      // Ask the program for the plan of these sizes (nothing is saved)
+      let a; try { a = await api("/api/plan?sizes=" + encodeURIComponent(sizes.join(","))); } catch (e) { help.textContent = "Cannot calculate now: opti-GPU is not answering."; return; }
+      // A newer question was asked meanwhile: drop this answer
+      if (my !== seq) return;
+      // Draw the answer
+      drawPlanHelp(help, a);
+    }, 350);
+  };
+  // Update on every keystroke and after the pen locks or unlocks the field
+  inp.addEventListener("input", update); pen.addEventListener("click", () => setTimeout(update, 0));
+}
+// Draw the helper: free memory, one line per size with the memory left after it, and the remainder
+function drawPlanHelp(help, a) {
+  // A problem is shown as text
+  if (a.error) { help.textContent = a.error; return; }
+  // The plan of the typed sizes
+  const b = a.budget, rows = b.Plan || [];
+  // Start the box with the free memory the plan starts from
+  help.replaceChildren(el("div", "", "Free memory for workloads now: " + gib(b.FreeGiB) + ". Each size also keeps a 1 GiB margin."));
+  // Table: size, memory it takes, memory left afterwards, result
+  const t = el("table"); t.innerHTML = "<tr><th>Size</th><th>Takes (with margin)</th><th>Left after it</th><th>Result</th></tr>";
+  // One line per row of the plan
+  rows.forEach(r => {
+    // The label by kind
+    const label = r.Kind === "running" ? r.Name.split("/").pop().slice(0, 28) + " (running)" : r.Kind === "planned" ? gib(r.PlannedGiB) : "the rest (last slot)";
+    // The memory this row takes
+    const takes = r.Kind === "remainder" ? "all that is left" : gib(r.NeedGiB);
+    // The result and its colour
+    const ok = r.Kind === "running" || r.Fits, res = r.Kind === "running" ? "in use" : r.Fits ? (r.Kind === "remainder" ? "slot of " + gib(r.PlannedGiB) : "fits") : (r.Note || "does not fit");
+    // Add the line
+    const tr = el("tr"); [label, takes, r.Kind === "remainder" ? "\u2013" : gib(r.LeftGiB), res].forEach((v, i) => { const td = el("td", i === 3 ? (ok ? "good" : "bad") : "", v); tr.append(td); }); t.append(tr);
+  });
+  // Add the table and the one-line summary
+  help.append(t, el("div", "", "Result: " + b.ExtraPods + " extra slot" + (b.ExtraPods === 1 ? "" : "s") + " fit" + (b.ExtraPods === 1 ? "s" : "") + " in the memory. Nothing is saved until you click Save settings."));
+}
+
 // Make a tooltip icon for a setting key
 function tipIcon(k) { const t = TIPS[k] || ["", "", ""], icon = el("span", "tipicon", "i"), tip = el("span", "tip"); icon.tabIndex = 0; tip.innerHTML = "<b>What:</b> " + esc(t[0]) + "<br><b>If changed:</b> " + esc(t[1]) + "<br><b>Example:</b> " + esc(t[2]); icon.append(tip); return icon; }
 // Add the icon to every Apply-tab label marked with data-tip
@@ -840,7 +949,11 @@ $("rehpen").onclick = () => { const r = $("rehearse"); if (r.disabled) { r.disab
 // Escape text before it goes into a tooltip
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 // Read an input by its kind
-function valueOf(i) { return i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value; }
+function valueOf(i) { return i.dataset.list ? i.value.split(/[\s,;]+/).filter(x => x !== "").map(Number) : i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value; }
+// Show a value in its input: a list is written as comma separated text
+const shown = v => Array.isArray(v) ? v.join(", ") : v;
+// Compare two values; lists are compared by content
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 
 // Draw everything that depends on root and install state
 function drawState(a) {
@@ -868,7 +981,7 @@ function drawState(a) {
   // While the field is locked it follows the proposal on every refresh; once you unlock it with the red pen your own value stays
   if (!a.error && (!wantFilled || $("want").disabled)) { $("want").value = a.budget.Proposed; wantFilled = true; }
   // Show what memory allows next to the field
-  $("wantnote").textContent = a.error ? "" : "memory fits " + a.budget.FitTotal + ", ceiling " + a.config.slotCeiling + ", in use " + a.state.SlotsInUse;
+  $("wantnote").textContent = a.error ? "" : "memory fits " + a.budget.FitTotal + ", ceiling " + (a.config.slotCeiling > 0 ? a.config.slotCeiling : "automatic") + ", in use " + a.state.SlotsInUse;
   // Undo section: explain in simple words where the backup is and what Undo does
   const bi = a.backupInfo || {}, ui = $("undoinfo"); ui.replaceChildren();
   // Helper: bytes in a readable unit
@@ -936,7 +1049,7 @@ function checkWords() {
     if (!(want >= 1)) why = "wanted slots must be at least 1";
     else if (want === st.Replicas) why = "no change: wanted slots equal the slots now";
     else if (want < st.SlotsInUse) why = st.SlotsInUse + " slot(s) are in use: cannot go below that";
-    else if (want > st.Replicas && want > c.slotCeiling) why = "ceiling is " + c.slotCeiling + ": raise slotCeiling in Settings first (memory would fit " + b.FitTotal + ")";
+    else if (want > st.Replicas && want > (c.slotCeiling > 0 ? c.slotCeiling : c.hardMaxSlots)) why = c.slotCeiling > 0 ? "ceiling is " + c.slotCeiling + ": raise slotCeiling in Settings first (memory would fit " + b.FitTotal + ")" : "above hardMaxSlots (" + c.hardMaxSlots + "): raise hardMaxSlots in Settings first (memory would fit " + b.FitTotal + ")";
     else if (want > st.Replicas && want > b.FitTotal) why = "memory fits only " + b.FitTotal + " slot(s) in the green zone"; }
   // Rollback gate: without proof only a rehearsal is allowed
   if (can && !why && last.proof && last.proof.required && !last.proof.proven && !$("rehearse").checked) why = "rollback is not proven yet: the first change must be a rehearsal";
@@ -1009,7 +1122,7 @@ $("save").onclick = () => {
   // Collect the values from the form
   const body = {}, rows = [];
   // Read each input by its kind and note every difference
-  document.querySelectorAll("#setform input").forEach(i => { const k = i.dataset.key, v = valueOf(i); body[k] = v; if (v !== baseline[k]) rows.push([k, baseline[k], v]); });
+  document.querySelectorAll("#setform input").forEach(i => { const k = i.dataset.key, v = valueOf(i); body[k] = v; if (!same(v, baseline[k] === null && i.dataset.list ? [] : baseline[k])) rows.push([k, shown(baseline[k] || ""), shown(v)]); });
   // Nothing changed: say so and stop
   if (!rows.length) { $("setmsg").className = "msg info"; $("setmsg").textContent = "no changes to save"; return; }
   // Keep the values until the word is typed
