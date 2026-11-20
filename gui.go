@@ -25,6 +25,7 @@ import (
 	"strings"       // strings handles the page text and host names
 	"sync"          // sync lets only one change run at a time
 	"syscall"       // syscall names the stop signal
+	"time"          // time stamps jobs
 )
 
 // indexHTML is the one page of the window, stored inside the program
@@ -36,6 +37,8 @@ var indexHTML string
 const (
 	applyWord    = "apply"    // typed before a change
 	rollbackWord = "rollback" // typed before a restore
+	loadWord     = "load"     // typed before a model is loaded
+	unloadWord   = "unload"   // typed before a model is unloaded
 )
 
 // server holds what the window needs while it runs
@@ -45,6 +48,9 @@ type server struct {
 	cfg        Config     // current settings
 	configPath string     // where the settings file is
 	token      string     // secret that proves a request comes from our own page
+	job        *Job       // the newest load or unload job (nil before the first); protected by mu
+	jobSeq     int        // running number of the last job; protected by mu
+	modelRun   sync.Mutex // held while a load or unload runs; Apply and Rollback wait for it, saving settings does not
 }
 
 // stateAnswer is what the page receives when it asks for the current picture
@@ -63,6 +69,9 @@ type stateAnswer struct {
 	BackupInfo BackupInfo   `json:"backupInfo"` // where the backups are, how many, and whether the next one fits
 	Proof      ProofInfo    `json:"proof"`      // whether rollback is proven on this machine
 	Monitor    bool         `json:"monitor"`    // true when Kubernetes is not reachable and only the GPU side is shown
+	Models     []Model      `json:"models"`     // installed vLLM models with state and memory need
+	ModelsErr  string       `json:"modelsErr"`  // filled when the models could not be listed
+	Job        *JobView     `json:"job"`        // the newest load or unload job, nil before the first
 }
 
 // newToken creates a random secret for this run of the window
@@ -203,10 +212,26 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	// Store the state
 	a.State = st
+	// List the installed models (a failure only hides the model buttons)
+	if ms, merr := listModels(cfg, st.PoolGiB); merr != nil {
+		// Keep the reason
+		a.ModelsErr = merr.Error()
+	} else {
+		// Keep the models
+		a.Models = ms
+	}
+	// The newest job, if any
+	s.mu.Lock()
+	// Copy it for the page
+	a.Job = s.job.view()
+	// Release
+	s.mu.Unlock()
 	// Store the load picture (no waiting: the page refreshes every few seconds)
 	a.Load = loadFrom(cfg, st, maxUtil(st.Gpus))
 	// Combine settings and state
 	in := budgetInputFrom(cfg, st)
+	// A model keeps its box: the plan matches it by its own memory need
+	applyModelNeeds(&in, st, a.Models)
 	// Calculate the budget
 	res, err := ComputeBudget(in)
 	// A budget that cannot be calculated is shown as an error text
@@ -261,8 +286,16 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request) {
 		// Stop here
 		return
 	}
+	// The models decide the boxes of running workloads (a list that cannot be read only costs the matching)
+	ms, _ := listModels(cfg, st.PoolGiB)
+	// The input with the typed sizes
+	in := budgetInputFrom(cfg, st)
+	// Add the needs of the running models
+	applyModelNeeds(&in, st, ms)
+	// The layout view plans the whole room, so that sizes can be tuned while models run
+	in.Layout = r.URL.Query().Get("layout") == "1"
 	// Calculate the budget with the typed sizes
-	res, err := ComputeBudget(budgetInputFrom(cfg, st))
+	res, err := ComputeBudget(in)
 	// A budget that cannot be calculated is shown as text
 	if err != nil {
 		// Tell the page
@@ -376,7 +409,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	// Read the new values over the current ones
 	if err := dec.Decode(&fc); err != nil {
 		// Answer "bad request"
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "settings not understood: " + err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Not saved: " + friendlySettingsError(err)})
 		// Stop here
 		return
 	}
@@ -390,7 +423,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	// Check and save the settings file
 	if err := saveConfig(cfg, s.configPath); err != nil {
 		// Explain the usual reason
-		msg := err.Error()
+		msg := "Not saved: " + err.Error()
 		// Without root the system folder cannot be written
 		if !isRoot() || errors.Is(err, os.ErrPermission) {
 			// Add the hint
@@ -432,6 +465,15 @@ func (s *server) handleApply(w http.ResponseWriter, r *http.Request) {
 	}
 	// Release the change lock at the end
 	defer s.busy.Unlock()
+	// A model that loads or unloads must finish first
+	if !s.modelRun.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a model is loading or unloading; wait until it finishes"})
+		// Stop here
+		return
+	}
+	// Release at the end
+	defer s.modelRun.Unlock()
 	// Copy the settings for a moment only, so that the page keeps refreshing while the change runs
 	s.mu.Lock()
 	// Take the copy
@@ -444,6 +486,259 @@ func (s *server) handleApply(w http.ResponseWriter, r *http.Request) {
 	code := applyChange(cfg, req.Replicas, true, req.Rehearse, req.AcceptLoad, &buf)
 	// Send exit code and log
 	writeJSON(w, http.StatusOK, map[string]any{"code": code, "log": buf.String()})
+}
+
+// modelAnswer is what the page receives before a load or an unload: the model and its checks
+type modelAnswer struct {
+	Error   string       `json:"error"`   // filled when the checks could not be made
+	Model   Model        `json:"model"`   // the model
+	Checks  []ModelCheck `json:"checks"`  // the checks
+	Allowed bool         `json:"allowed"` // false when a check failed
+}
+
+// findModel finds one model by name in a fresh list
+func findModel(cfg Config, st State, name string) (Model, error) {
+	// List the models
+	ms, err := listModels(cfg, st.PoolGiB)
+	// A failed list is an error
+	if err != nil {
+		// Report it
+		return Model{}, err
+	}
+	// Look for the name
+	for _, m := range ms {
+		// Found
+		if m.Name == name {
+			// Hand it back
+			return m, nil
+		}
+	}
+	// Unknown model
+	return Model{}, fmt.Errorf("no vLLM model named %q", name)
+}
+
+// handleModelCheck runs the checks for a load or an unload without changing anything (read only)
+func (s *server) handleModelCheck(w http.ResponseWriter, r *http.Request) {
+	// Copy the settings
+	s.mu.Lock()
+	// Take the copy
+	cfg := s.cfg
+	// Release
+	s.mu.Unlock()
+	// The wanted action and model
+	action, name := r.URL.Query().Get("action"), r.URL.Query().Get("name")
+	// Only two actions exist
+	if action != "load" && action != "unload" {
+		// Refuse
+		writeJSON(w, http.StatusBadRequest, modelAnswer{Error: "action must be load or unload"})
+		// Stop
+		return
+	}
+	// Read the live state
+	st, err := readState(cfg)
+	// Without it nothing can be checked
+	if err != nil {
+		// Report
+		writeJSON(w, http.StatusOK, modelAnswer{Error: err.Error()})
+		// Stop
+		return
+	}
+	// Find the model
+	m, err := findModel(cfg, st, name)
+	// Unknown model
+	if err != nil {
+		// Report
+		writeJSON(w, http.StatusOK, modelAnswer{Error: err.Error()})
+		// Stop
+		return
+	}
+	// Who holds the shared lock now
+	holder := lockHolder(vllmLockPath(cfg))
+	// Our own running job also counts
+	s.mu.Lock()
+	// Is a job running
+	if j := s.job.view(); j != nil && j.State == "running" {
+		// Say so
+		holder = j.Action + " of " + j.Model + " (opti-GPU)"
+	}
+	// Release
+	s.mu.Unlock()
+	// The answer
+	ans := modelAnswer{Model: m}
+	// Unload checks
+	if action == "unload" {
+		// Run them
+		ans.Checks, ans.Allowed = checkUnload(cfg, st, m, holder)
+	} else {
+		// The budget for the load checks
+		b, berr := budgetWithModels(cfg, st)
+		// A budget that cannot be made is an error
+		if berr != nil {
+			// Report
+			writeJSON(w, http.StatusOK, modelAnswer{Error: berr.Error()})
+			// Stop
+			return
+		}
+		// Run the load checks
+		ans.Checks, ans.Allowed = checkLoad(cfg, st, b, m, holder)
+	}
+	// Send it
+	writeJSON(w, http.StatusOK, ans)
+}
+
+// startModelJob checks again, takes the locks and starts a load or unload in the background (changing)
+func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, word string) {
+	// Read what the page sent
+	var req struct {
+		Word string `json:"word"` // the word the user typed
+		Name string `json:"name"` // the model
+	}
+	// A request that cannot be read or carries the wrong word is refused
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Word != word || req.Name == "" {
+		// Answer "bad request"
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "type the word " + word + " and name a model"})
+		// Stop
+		return
+	}
+	// Only one change at a time (apply, rollback and model jobs share this lock)
+	if !s.busy.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "another change is running; wait until it finishes"})
+		// Stop
+		return
+	}
+	// Copy the settings
+	s.mu.Lock()
+	// Take the copy
+	cfg := s.cfg
+	// Release
+	s.mu.Unlock()
+	// Release the change lock at once when we stop before the job starts
+	started := false
+	// Check at the end
+	defer func() {
+		// The job goroutine owns the lock once it started
+		if !started {
+			// Give it back
+			s.busy.Unlock()
+		}
+	}()
+	// Read the live state again: the page may be old
+	st, err := readState(cfg)
+	// Without it no change is safe
+	if err != nil {
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		// Stop
+		return
+	}
+	// Find the model
+	m, err := findModel(cfg, st, req.Name)
+	// Unknown model
+	if err != nil {
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		// Stop
+		return
+	}
+	// Take the lock that the icons use
+	lk, holder, err := takeVllmLock(vllmLockPath(cfg), action)
+	// A lock file that cannot be opened
+	if err != nil {
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "cannot open the vLLM lock file: " + err.Error()})
+		// Stop
+		return
+	}
+	// Another vLLM action runs
+	if lk == nil {
+		// Refuse and say who
+		writeJSON(w, http.StatusConflict, map[string]string{"error": holder + " holds the vLLM lock; wait until it finishes"})
+		// Stop
+		return
+	}
+	// The checks are made again with the lock in our hand (so nobody changes things in between)
+	var allowed bool
+	// Unload
+	if action == "unload" {
+		// Our lock is ours, so the holder is empty
+		_, allowed = checkUnload(cfg, st, m, "")
+	} else {
+		// The budget
+		b, berr := budgetWithModels(cfg, st)
+		// A budget that cannot be made
+		if berr != nil {
+			// Let the lock go
+			lk.release()
+			// Refuse
+			writeJSON(w, http.StatusConflict, map[string]string{"error": berr.Error()})
+			// Stop
+			return
+		}
+		// Check the load
+		_, allowed = checkLoad(cfg, st, b, m, "")
+	}
+	// A failed check refuses the action (the page showed the reason before)
+	if !allowed {
+		// Let the lock go
+		lk.release()
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "the checks no longer allow this " + action + "; reopen the dialog to see why"})
+		// Stop
+		return
+	}
+	// A second job cannot start while one runs
+	if !s.modelRun.TryLock() {
+		// Let the vLLM lock go
+		lk.release()
+		// Refuse
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a model is loading or unloading; wait until it finishes"})
+		// Stop
+		return
+	}
+	// Create the job
+	s.mu.Lock()
+	// Next number
+	s.jobSeq++
+	// The job
+	j := &Job{ID: s.jobSeq, Action: action, Model: m.Name, State: "running", Started: time.Now()}
+	// Make it the newest
+	s.job = j
+	// Release
+	s.mu.Unlock()
+	// The job goroutine owns the model lock and the vLLM lock; the change lock is free again, so that settings can be saved while the model loads
+	started = true
+	// Give the change lock back now
+	s.busy.Unlock()
+	// Run in the background
+	go func() {
+		// Give the model lock back at the end
+		defer s.modelRun.Unlock()
+		// The vLLM lock too
+		defer lk.release()
+		// Run it
+		if action == "unload" {
+			// Stop the model
+			runUnloadJob(cfg, m, lk, j)
+		} else {
+			// Start the model
+			runLoadJob(cfg, m, lk, j)
+		}
+	}()
+	// Tell the page that the job runs
+	writeJSON(w, http.StatusOK, map[string]any{"started": true, "job": j.view()})
+}
+
+// handleModelLoad starts a model after the typed word (changing)
+func (s *server) handleModelLoad(w http.ResponseWriter, r *http.Request) {
+	// Same steps for both actions
+	s.startModelJob(w, r, "load", loadWord)
+}
+
+// handleModelUnload stops a model after the typed word (changing)
+func (s *server) handleModelUnload(w http.ResponseWriter, r *http.Request) {
+	// Same steps for both actions
+	s.startModelJob(w, r, "unload", unloadWord)
 }
 
 // handleRollback restores the newest backup after the typed word (changing)
@@ -469,6 +764,15 @@ func (s *server) handleRollback(w http.ResponseWriter, r *http.Request) {
 	}
 	// Release the change lock at the end
 	defer s.busy.Unlock()
+	// A model that loads or unloads must finish first
+	if !s.modelRun.TryLock() {
+		// Answer "conflict"
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a model is loading or unloading; wait until it finishes"})
+		// Stop here
+		return
+	}
+	// Release at the end
+	defer s.modelRun.Unlock()
 	// Copy the settings for a moment only, so that the page keeps refreshing while the change runs
 	s.mu.Lock()
 	// Take the copy
@@ -542,6 +846,12 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/apply", s.guard(true, s.handleApply))
 	// Changing: rollback
 	mux.HandleFunc("/api/rollback", s.guard(true, s.handleRollback))
+	// Checks before a load or unload (read only)
+	mux.HandleFunc("/api/model-check", s.guard(false, s.handleModelCheck))
+	// Load a model (changing)
+	mux.HandleFunc("/api/model-load", s.guard(true, s.handleModelLoad))
+	// Unload a model (changing)
+	mux.HandleFunc("/api/model-unload", s.guard(true, s.handleModelUnload))
 	// Return the table
 	return mux
 }
