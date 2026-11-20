@@ -24,6 +24,7 @@ func budgetInputFrom(cfg Config, st State) BudgetInput {
 		ReserveGiB:      cfg.ReserveGiB,            // reserve from the settings
 		RunningGiB:      st.RunningGiB,             // live GPU memory of running pods
 		HeldBackGiB:     cfg.HeldBackGiB,           // held-back memory from the settings
+		MarginGiB:       cfg.MarginGiB,             // margin per workload from the settings
 		PerPodGiB:       cfg.PerPodGiB,             // default size of a planned workload from the settings
 		GreenPercent:    cfg.GreenPercent,          // green zone limit from the settings
 		RedPercent:      cfg.RedPercent,            // red zone limit from the settings
@@ -231,7 +232,7 @@ func printReport(w io.Writer, cfg Config, st State, target int, targetGiven bool
 	// Print the free memory the budget uses
 	fmt.Fprintf(w, "= free for new pods (smaller)  %7.1f GiB\n", res.FreeGiB)
 	// Print the plan: what each workload asks for, with the margin
-	fmt.Fprintf(w, "Plan (each workload gets +%.0f GiB margin):\n", planMarginGiB)
+	fmt.Fprintf(w, "Plan (each workload gets +%.1f GiB margin):\n", in.MarginGiB)
 	// One line per plan row
 	for _, r := range res.Plan {
 		// Describe the row by its kind

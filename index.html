@@ -125,6 +125,11 @@ pre { background:#2d3748; color:#e2e8f0; padding:10px; border-radius:6px; overfl
 button.loadbtn { border:1px solid var(--green); color:var(--text); background:#fff; }
 button.loadbtn.best { background:#d3ebdc; color:#1f5a38; font-weight:600; }
 button.unloadbtn { border:1px solid var(--red); color:var(--text); background:#fff; }
+.spin { display:inline-block; width:11px; height:11px; border:2px solid #cbd5e1; border-top-color:var(--blue); border-radius:50%; animation:optispin 0.9s linear infinite; vertical-align:middle; margin:0 5px 0 8px; }
+@keyframes optispin { to { transform:rotate(360deg); } }
+.statemark { font-size:0.78rem; font-weight:600; white-space:nowrap; }
+.statemark.busy { color:var(--blue); }
+.statemark.ready { color:#1f5a38; margin-left:8px; }
 button.loadbtn:disabled, button.unloadbtn:disabled { opacity:0.5; cursor:not-allowed; }
 .slicebox.boxdim { opacity:0.65; }
 .slicebox.boxbest { background:#e9f5ee; border-color:var(--green); }
@@ -156,6 +161,8 @@ button.loadbtn:disabled, button.unloadbtn:disabled { opacity:0.5; cursor:not-all
 .plangrid .pbox input { width:5.5rem; }
 .plangrid .pbox small { display:block; font-size:0.72rem; }
 .plangrid .pbox.used { background:#f1f3f6; border-color:var(--green); }
+.plangrid .pbox.rest { border-style:dashed; background:#f6f7f9; }
+.plangrid .pbox.rest strong { display:block; font-size:1.05rem; padding:2px 0; }
 .planhelp { grid-column:1 / -1; background:#f6f8fb; border:1px solid var(--line); border-radius:6px; padding:8px 10px; font-size:0.82rem; }
 .planhelp table { width:auto; min-width:60%; margin-top:6px; }
 .planhelp .bad { color:var(--red); font-weight:600; }
@@ -229,10 +236,11 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
       <table id="calc"><thead><tr><th>Step</th><th>Formula</th><th>With today's numbers</th><th>Result</th><th>Why</th></tr></thead><tbody id="calcrows"></tbody></table>
     </details>
     <div id="verdict" class="msg"></div>
-    <!-- The slot plan: what each slot is planned for, with the +1 GiB margin -->
+    <!-- The slot plan: what each slot is planned for, with the margin -->
     <details id="planbox" open>
-      <summary>Slice plan (live): what each workload gets, with a 1 GiB margin</summary>
+      <summary id="plansum">Slice plan (live): what each workload gets, with a margin</summary>
       <table id="plan"><thead><tr><th>Slice</th><th>Workload</th><th>Planned size</th><th>Measured now</th><th>Memory kept for it</th><th>Result</th><th>Installed models that fit this slice</th><th>Action</th></tr></thead><tbody id="planrows"></tbody></table>
+      <div id="plannotes" style="margin-top:8px"></div>
       <div style="margin-top:8px"><button id="fillplan" type="button">Fill sizes from running workloads</button> <span id="planmsg" style="color:var(--muted);font-size:0.8rem"></span></div>
     </details>
     <!-- Models: the installed vLLM models with Load vLLM / Unload vLLM (same steps as the Start vLLM and Stop vLLM icons) -->
@@ -367,8 +375,9 @@ const TIPS = {
   reserveGiB: ["Memory that must always stay free for the system itself.", "Higher: fewer slots fit. Lower: more slots fit but the machine can run short of memory.", "Pool 121.7 GiB, reserve 20: at most 101.7 GiB can ever be used by workloads."],
   slotCeiling: ["Your own cap on the number of slots. 0 = automatic: opti-GPU calculates the ceiling from the free memory (never above hardMaxSlots).", "Above 0: opti-GPU never proposes more than this. 0: it follows what memory allows.", "Cap 2: even if 4 workloads fit, the proposal is 2. Cap 0: the proposal is 4."],
   hardMaxSlots: ["Upper limit for the calculated ceiling (more slices do not give more compute).", "Lower: the ceiling is capped sooner. Higher: it can grow with free memory.", "Memory for 9 slots, hard max 6: the ceiling is 6."],
-  plannedGiB: ["Planned size of each workload in GiB, separated by commas (small, medium, large). The last slot is always the rest of the free memory. Empty = every workload uses perPodGiB.", "Each workload also keeps a fixed 1 GiB margin. Running workloads take the smallest size that holds them; the others are tried in the order typed.", "27, 8: one 27 GiB model, one 8 GiB model, and the remainder as a third slot."],
-  perPodGiB: ["Planned memory for each new GPU workload when plannedGiB is empty (a 1 GiB margin is added to each).", "Higher: fewer extra workloads fit. Lower: more fit. Ignored while plannedGiB holds sizes.", "A workload needs 7 GiB (+1 margin), 32 GiB free: 4 extra workloads fit; at 15 GiB only 2."],
+  plannedGiB: ["Planned size of each workload in GiB, separated by commas (small, medium, large). The last slot is always the rest of the free memory. Empty = every workload uses perPodGiB.", "Each workload also keeps a margin (setting marginGiB). Sizes are saved largest first. The last slice is always the rest of the free memory: calculated, never typed, never an extra one. Running workloads take the smallest size that holds them; the others are tried in that order.", "27, 8: one 27 GiB model, one 8 GiB model, and the remainder as a third slot."],
+  marginGiB: ["Safety space in GiB kept free around every planned workload (and taken off the rest), so that memory is never pushed to its limit.", "Higher: more safety, less room for the rest and for new workloads. Lower: more room, less space if a model grows. 0 to 4.", "0.5: a 20 GiB slice reserves 20.5 GiB; with 2 it would reserve 22."],
+  perPodGiB: ["Planned memory for each new GPU workload when plannedGiB is empty (the margin, marginGiB, is added to each).", "Higher: fewer extra workloads fit. Lower: more fit. Ignored while plannedGiB holds sizes.", "A workload needs 7 GiB (+1 margin), 32 GiB free: 4 extra workloads fit; at 15 GiB only 2."],
   heldBackGiB: ["Memory kept free for models that are stopped now but will start again.", "Higher: fewer slots proposed today, no surprise when the model returns.", "A 23 GiB model is stopped but will return: set 23."],
   minPoolGiB: ["Smallest memory pool on which opti-GPU may be installed and used.", "Higher: small machines are refused. Lower: small machines are allowed.", "Minimum 32 and the machine has 24: preflight fails."],
   greenPercent: ["A split may fill memory only up to this share of the pool (the green zone).", "Lower: safer, fewer slots. Higher: more slots, less headroom.", "Pool 100 GiB, green 70: workloads may use up to 70 GiB in total."],
@@ -406,7 +415,8 @@ const HELP = {
   reserveGiB: "Memory that must always stay free (GiB)",
   slotCeiling: "Your own cap on slots (0 = automatic, calculated from memory)",
   hardMaxSlots: "Upper limit for the calculated ceiling",
-  plannedGiB: "Planned size of each workload in GiB, comma separated (empty = perPodGiB for each)",
+  plannedGiB: "Planned size of each workload in GiB, comma separated; saved largest first (empty = perPodGiB for each)",
+  marginGiB: "Safety space kept free around every planned workload (GiB, 0 to 4)",
   perPodGiB: "Planned memory per workload when no sizes are typed (GiB)",
   heldBackGiB: "Memory held back for models that are stopped but will start again (GiB)",
   minPoolGiB: "Smallest memory pool on which opti-GPU may be used (GiB)",
@@ -651,7 +661,7 @@ function drawGauges(a) {
       // Used: the model in bold; free: a quiet chip
       const who = si.model ? si.model.name : p ? p.Namespace : "", top = who ? el("div", "", "IN USE: " + who) : el("span", "chip", si.isSlot ? "free" : "does not fit now");
       if (who) top.style.cssText = "font-weight:700;color:#1f5a38;margin-bottom:3px"; else top.style.cssText = "margin:0 0 3px;padding:1px 9px;font-size:0.75rem;letter-spacing:0;background:#eef0f3;color:var(--muted)";
-      const small = el("div", "", p ? n1(p.MemGiB) + " GiB held, size " + n1(si.box) + " GiB" : "size " + n1(si.box) + " GiB" + (!si.isSlot ? ": not enough free memory now" : si.best.length ? ": closest match for " + si.best[0].name : si.fits.length ? ": " + si.fits[0].name + " fits, slice is larger" : ": no installed model fits")); small.style.cssText = "font-size:0.8rem;color:var(--muted);margin-bottom:4px";
+      const small = el("div", "", p ? n1(p.MemGiB) + " GiB held, size " + n1(si.box) + " GiB" : "size " + n1(si.box) + " GiB" + (!si.isSlot ? (si.anyFit ? ": not enough free memory now" : ": no installed model fits") : si.best.length ? ": closest match for " + si.best[0].name : si.fits.length ? ": " + si.fits[0].name + " fits, slice is larger" : ": no installed model fits")); small.style.cssText = "font-size:0.8rem;color:var(--muted);margin-bottom:4px";
       foot.append(top, small); const bt = slotButton(a, si); if (bt) foot.append(bt); box.append(foot);
     }
     sg.append(box);
@@ -733,7 +743,7 @@ function calcRows(a) {
     ["2. Room A (reserve)", uni ? "available \u2212 reserve \u2212 held back" : "pool \u2212 reserve \u2212 GPU processes \u2212 held back", uni ? n1(s.AvailGiB) + " \u2212 " + n1(c.reserveGiB) + " \u2212 " + n1(c.heldBackGiB) : n1(s.PoolGiB) + " \u2212 " + n1(c.reserveGiB) + " \u2212 " + n1(s.RunningGiB) + " \u2212 " + n1(c.heldBackGiB), gib(b.RoomReserveGiB), "The reserve (" + c.reserveGiB + " GiB) must always stay free for the system and other programs. Held back is memory promised to models that are stopped now."],
     ["3. Room B (green zone)", "green limit \u00d7 pool \u2212 in use \u2212 held back", c.greenPercent + "% \u00d7 " + n1(s.PoolGiB) + " = " + n1(greenGiB) + ";  " + n1(greenGiB) + " \u2212 " + n1(b.UsedGiB) + " \u2212 " + n1(c.heldBackGiB), gib(b.RoomGreenGiB), "A split must leave the machine in the green zone (up to " + c.greenPercent + "%). Red starts at " + c.redPercent + "%."],
     ["4. Free for new workloads", "smaller of Room A and Room B", "smaller of " + n1(b.RoomReserveGiB) + " and " + n1(b.RoomGreenGiB), gib(b.FreeGiB), "Both rules must hold at the same time, so the stricter one decides. Today that is Room " + (b.RoomGreenGiB <= b.RoomReserveGiB ? "B (green zone)" : "A (reserve)") + "."],
-    ["5. Extra workloads", "fill the free memory with the planned sizes, each plus a 1 GiB margin", n1(Math.max(0, b.FreeGiB)) + " GiB; " + ((c.plannedGiB || []).length ? "sizes " + c.plannedGiB.join(", ") + " GiB, then the rest" : "default " + c.perPodGiB + " GiB each"), String(b.ExtraPods) + (b.RemainderGiB > 0 ? " (last slot: " + n1(b.RemainderGiB) + " GiB)" : ""), "Running workloads keep their growth room (planned \u2212 measured + margin) free first. See the slot plan below." + (b.FreeGiB < 0 ? " Free is below zero, so nothing fits." : "")],
+    ["5. Extra workloads", "fill the free memory with the planned sizes, each plus a " + n1(c.marginGiB) + " GiB margin", n1(Math.max(0, b.FreeGiB)) + " GiB; " + ((c.plannedGiB || []).length ? "sizes " + c.plannedGiB.join(", ") + " GiB, then the rest" : "default " + c.perPodGiB + " GiB each"), String(b.ExtraPods) + (b.RemainderGiB > 0 ? " (last slot: " + n1(b.RemainderGiB) + " GiB)" : ""), "Running workloads keep their growth room (planned \u2212 measured + margin) free first. See the slot plan below." + (b.FreeGiB < 0 ? " Free is below zero, so nothing fits." : "")],
     ["6. Slots that fit", "slots in use + extra workloads", s.SlotsInUse + " + " + b.ExtraPods, String(b.FitTotal), "Slots that are already used stay; the extra ones are what memory still allows."],
     ["7. Suggested ceiling", "smaller of slots that fit and maximum", "smaller of " + b.FitTotal + " and " + c.hardMaxSlots, String(b.Suggested), "More slices do not give more compute, so the suggestion never goes above the maximum (" + c.hardMaxSlots + ") and never below the slots in use."],
     ["8. Ceiling in use", "your cap, or automatic = the calculated ceiling", c.slotCeiling > 0 ? "your cap " + c.slotCeiling : "automatic: hard maximum " + c.hardMaxSlots, String(c.slotCeiling > 0 ? c.slotCeiling : c.hardMaxSlots), c.slotCeiling > 0 ? "You typed a cap, so the proposal never goes above it." : "No cap typed: the ceiling follows what memory allows, up to the hard maximum."],
@@ -764,10 +774,14 @@ function drawCalc(a) {
 function drawPlan(a) {
   // Take the plan rows (empty when nothing is planned)
   const rows = a.budget.Plan || [], body = $("planrows"); body.replaceChildren();
+  // The heading names the margin of the settings
+  $("plansum").textContent = "Slice plan (live): what each workload gets, with a " + n1(a.config.marginGiB) + " GiB margin";
+  // Plain advice under the table
+  drawPlanNotes(a);
   // One table line per row
   rows.forEach(r => {
-    // The box keeps its number (the position of its size in plannedGiB); a workload that no box holds is "extra"
-    const slot = r.Box > 0 ? "Slice " + r.Box : "extra";
+    // The slice number is its place in the size order (largest first, the rest included); a workload that no slice holds is "extra"
+    const slot = r.Slice > 0 ? "Slice " + r.Slice : "extra";
     // The name by kind
     const who = r.Kind === "running" ? r.Name + " (running)" : r.Kind === "planned" ? "planned workload" : "the rest (remainder)";
     // Planned size and measured memory, with dashes when not known
@@ -785,15 +799,55 @@ function drawPlan(a) {
   // No rows at all: say why the table is empty
   if (!rows.length) { const tr = el("tr"); tr.append(el("td", "", "No workload fits and nothing is running.")); tr.firstChild.colSpan = 8; body.append(tr); }
 }
+// Two kinds of plain advice under the slice plan: a stopped model that fits no slice, and a stopped model that fits several slices
+function drawPlanNotes(a) {
+  // Clear the box
+  const box = $("plannotes"); box.replaceChildren();
+  // The stopped models with a known need, and the slices that are not held by a running workload
+  const ms = (a.models || []).filter(m => m.state === "stopped" && m.needGiB > 0), free = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB > 0), info = slotInfo(a);
+  // One line per model
+  ms.forEach(m => {
+    // The slices (by number) whose size holds the model, free or not
+    const holds = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB >= m.needGiB - 1e-9 && r.Slice > 0), line = el("div", "msg");
+    // Fits no slice: say how big a slice must be
+    if (!holds.length) {
+      // The biggest free slice, when there is one
+      const big = free.reduce((x, r) => Math.max(x, r.PlannedGiB), 0);
+      line.className = "msg warn"; line.textContent = m.name + " needs " + n1(m.needGiB) + " GiB and fits no free slice" + (big > 0 ? " (the biggest is " + n1(big) + " GiB)" : "") + ". To load it, make one slice at least " + n1(m.needGiB) + " GiB in Settings.";
+      box.append(line); return;
+    }
+    // Fits several slices: say so, and what happens when it runs
+    const names = holds.map(r => "Slice " + r.Slice + (r.Kind === "remainder" ? " (the rest)" : ""));
+    if (holds.length > 1 && info.some(si => si.fits.includes(m))) {
+      line.className = "msg"; line.textContent = m.name + " (" + n1(m.needGiB) + " GiB) fits " + names.join(" and ") + ". Loading it takes whichever slot is free; once it runs, the plan counts it in the smallest of your typed slices that holds it.";
+      box.append(line);
+    }
+  });
+}
 // True when the buttons may work: administrator, installed, Kubernetes reachable and no job running
 function modelsOpen(a) { return !!(a && a.root && a.installed && !a.error && !(a.job && a.job.state === "running")); }
 // One small button that opens the dialog
+// The small sign next to a model's button: a turning circle while it loads or unloads, a green tick when it is ready
+function stateMark(a, m) {
+  // No model, no sign
+  if (!m) return null;
+  // A job of this model is running now: say what it does
+  const j = a.job && a.job.state === "running" && a.job.model === m.name ? a.job : null;
+  // Loading: pod wanted but not ready yet (or a load job is running)
+  if (m.state === "starting" || (j && j.action === "load")) { const x = el("span", "statemark busy"); x.append(el("i", "spin"), "loading\u2026"); x.title = "The model is loading its weights; this can take several minutes. Unload is possible when it is ready."; return x; }
+  // Unloading: a stop job is running
+  if (j && j.action === "unload") { const x = el("span", "statemark busy"); x.append(el("i", "spin"), "unloading\u2026"); return x; }
+  // Ready: running with a ready pod
+  if (m.state === "running") { const x = el("span", "statemark ready", "\u2713 ready"); x.title = "The model is loaded and ready to answer."; return x; }
+  // Stopped: nothing to show
+  return null;
+}
 function modelBtn(a, action, name) {
   const b = el("button", "plain " + (action === "load" ? "loadbtn fit" : "unloadbtn"), (action === "load" ? "Load vLLM " : "Unload vLLM ") + name); b.type = "button"; b.style.cssText = "padding:2px 8px;margin:1px 4px 1px 0;font-size:0.8rem";
   b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the opti-GPU icon again and choose administrator") : "";
   b.onclick = () => openModelDialog(action, name); return b;
 }
-// The slots in plan order (running first, then the boxes that fit), each with its box size, its running model and the stopped models that fit its box
+// The slots in size order (largest first, the rest included), each with its box size, its running model and the stopped models that fit its box
 function slotInfo(a) {
   const ms = a.models || [], out = [];
   (a.budget.Plan || []).forEach(r => {
@@ -803,7 +857,9 @@ function slotInfo(a) {
     const ns = String(r.Name).split("/")[0], model = r.Kind === "running" ? ms.find(x => x.name === ns && x.state !== "stopped") || null : null;
     // A free row: the stopped models whose need fits the box
     const fits = r.Kind === "running" || !isSlot ? [] : ms.filter(m => m.state === "stopped" && m.needGiB > 0 && m.needGiB <= r.PlannedGiB + 1e-9);
-    out.push({ row: r, model, fits, best: [], box: r.PlannedGiB, no: r.Box, isSlot });
+    // Does any stopped model fit this size at all? (also true for a slice that does not fit the free memory now, so that its text can say the real reason)
+    const anyFit = r.Kind === "running" ? true : ms.some(m => m.state === "stopped" && m.needGiB > 0 && m.needGiB <= r.PlannedGiB + 1e-9);
+    out.push({ row: r, model, fits, best: [], box: r.PlannedGiB, no: r.Slice, isSlot, anyFit });
   });
   // For every stopped model the closest free box is the smallest one that holds it (the first of equal boxes)
   ms.filter(m => m.state === "stopped" && m.needGiB > 0).forEach(m => {
@@ -819,7 +875,7 @@ const boxName = si => si.no > 0 ? "Slice " + si.no + (si.row.Kind === "remainder
 const boxKind = si => si.best.length ? "best" : si.fits.length ? "fit" : "";
 // The one button of a slot: Unload for a running model, Load for a free box with a fitting model (grey when nothing fits)
 function slotButton(a, si) {
-  if (si.row.Kind === "running") { if (!si.model) return null; const u = modelBtn(a, "unload", si.model.name); u.textContent = "Unload vLLM"; return u; }
+  if (si.row.Kind === "running") { if (!si.model) return null; const u = modelBtn(a, "unload", si.model.name); u.textContent = "Unload vLLM"; const wrap = el("span"); wrap.append(u); const mk = stateMark(a, si.model); if (mk) wrap.append(mk); return wrap; }
   if (!si.fits.length) return null;
   const b = el("button", "plain loadbtn " + boxKind(si), "Load vLLM..."); b.type = "button"; b.style.cssText = "padding:2px 10px;font-size:0.8rem";
   b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the opti-GPU icon again and choose administrator") : "";
@@ -839,7 +895,7 @@ function drawModels(a) {
   else if (!(a.models || []).length) box.append(el("div", "msg info", "No vLLM models found (selector: " + a.config.vllmSelector + ")."));
   else {
     const tb = el("table"); tb.innerHTML = "<tr><th>Model</th><th>State</th><th>Memory setting</th><th>Needs</th><th>Action</th></tr>";
-    a.models.forEach(m => { const tr = el("tr"); [m.name, m.state, m.setting > 0 ? m.setting.toFixed(2) : "unknown", m.needGiB > 0 ? n1(m.needGiB) + " GiB" : "unknown"].forEach(v => tr.append(el("td", "", v))); const td = el("td"); td.append(m.state === "stopped" ? modelBtn(a, "load", m.name) : modelBtn(a, "unload", m.name)); tr.append(td); tb.append(tr); });
+    a.models.forEach(m => { const tr = el("tr"); [m.name, m.state, m.setting > 0 ? m.setting.toFixed(2) : "unknown", m.needGiB > 0 ? n1(m.needGiB) + " GiB" : "unknown"].forEach(v => tr.append(el("td", "", v))); const td = el("td"); td.append(m.state === "stopped" ? modelBtn(a, "load", m.name) : modelBtn(a, "unload", m.name)); const mk2 = stateMark(a, m); if (mk2) td.append(mk2); tr.append(td); tb.append(tr); });
     box.append(tb);
   }
   // The newest job: one line while it runs, and the log to unfold
@@ -886,7 +942,7 @@ $("mok").onclick = async () => {
 // Fill the plannedGiB setting from the running workloads (rounded up to 0.1 GiB), then open Settings to review and save
 $("fillplan").onclick = () => {
   // The measured sizes, biggest first
-  const sizes = ((last && last.state && last.state.Pods) || []).filter(p => p.Phase === "Running" && p.MemGiB > 0).map(p => Math.ceil(p.MemGiB * 10) / 10).sort((x, y) => y - x);
+  const sizes = ((last && last.state && last.state.Pods) || []).filter(p => p.Phase === "Running" && p.MemGiB >= 1).map(p => Math.ceil(p.MemGiB * 10) / 10).sort((x, y) => y - x);
   // Nothing running: nothing to copy
   if (!sizes.length) { $("planmsg").textContent = "No running workload with measured memory."; return; }
   // The settings input of the sizes
@@ -918,7 +974,7 @@ function drawPerf(a) {
     // Story step 3: free memory a new workload may use
     [gib(b.FreeGiB), "free memory for new workloads", "Memory a new workload can use without leaving the green zone or touching the reserve.", ["reserveGiB = " + c.reserveGiB, "heldBackGiB = " + c.heldBackGiB, "greenPercent = " + c.greenPercent]],
     // Story step 4: how many more workloads of the planned size fit
-    [b.ExtraPods, "more workloads fit" + ((c.plannedGiB || []).length ? " (plan " + c.plannedGiB.join(" + ") + " GiB + rest)" : " of " + c.perPodGiB + " GiB"), "Free memory filled with your planned sizes (each plus a 1 GiB margin); the last slot is the rest. Without sizes: free memory divided by perPodGiB + 1.", [(c.plannedGiB || []).length ? "plannedGiB = " + c.plannedGiB.join(", ") : "perPodGiB = " + c.perPodGiB]],
+    [b.ExtraPods, "more workloads fit" + ((c.plannedGiB || []).length ? " (plan " + c.plannedGiB.join(" + ") + " GiB + rest)" : " of " + c.perPodGiB + " GiB"), "Free memory filled with your planned sizes (each plus a " + n1(c.marginGiB) + " GiB margin); the last slot is the rest. Without sizes: free memory divided by perPodGiB + margin.", [(c.plannedGiB || []).length ? "plannedGiB = " + c.plannedGiB.join(", ") : "perPodGiB = " + c.perPodGiB]],
     // Story step 5: slots that memory allows (the maximum shows only when it caps the number)
     [b.Suggested, "slots memory allows" + (b.FitTotal > b.Suggested ? " (capped at " + c.hardMaxSlots + ")" : ""), "Slots in use plus the extra workloads that fit, never above the hard maximum.", ["hardMaxSlots = " + c.hardMaxSlots]],
     // Story step 6: what opti-GPU would set; says why when your ceiling is the limit
@@ -1016,7 +1072,7 @@ function buildForm(a) {
   });
   // Sections with plain headings; a setting that is in no section goes to "Other"
   const groups = [
-    ["How many slots", ["slotCeiling", "plannedGiB", "hardMaxSlots", "perPodGiB"]],
+    ["How many slots", ["slotCeiling", "plannedGiB", "marginGiB", "hardMaxSlots", "perPodGiB"]],
     ["Memory and limits", ["reserveGiB", "heldBackGiB", "minPoolGiB", "greenPercent", "redPercent", "memorySource"]],
     ["Safety checks before a change", ["requireRollbackProof", "idleUtilPercent", "loadSampleSeconds", "minFreeDiskMiB", "verifyLabel"]],
     ["Waiting and timeouts", ["settleSeconds", "commandTimeoutSeconds", "rolloutTimeoutSeconds", "refreshSeconds"]],
@@ -1026,7 +1082,7 @@ function buildForm(a) {
   // Settings that no section names
   const named = groups.flatMap(g => g[1]), other = Object.keys(rows).filter(k => !named.includes(k)); if (other.length) groups.push(["Other", other]);
   // One collapsible section per group; the first one starts open
-  groups.forEach(([title, keys], n) => { const d = el("details"); d.open = n === 0; d.append(el("summary", "", title + " (" + keys.filter(k => rows[k]).length + ")")); keys.filter(k => rows[k]).forEach(k => d.append(rows[k])); f.append(d); });
+  groups.forEach(([title, keys], n) => { const d = el("details"); d.open = n === 0; d.append(el("summary", "", title + " \u00b7 " + keys.filter(k => rows[k]).length + " settings")); keys.filter(k => rows[k]).forEach(k => d.append(rows[k])); f.append(d); });
   // The form is built
   formBuilt = true;
 }
@@ -1039,35 +1095,53 @@ function attachPlanGrid(row, inp, pen) {
   inp.style.display = "none";
   // The grid is a row of its own under the field name, above the helper
   const grid = el("div", "plangrid"); row.insertBefore(grid, row.querySelector(".planhelp"));
-  // What was written by the grid itself (so that redrawing does not interrupt typing) and the signature of what is drawn
-  let written = null, sig = "";
+  // The typed splits, one text per box (an empty text is a box that waits for its number); the rest is always the last split and is never typed
+  let bx = [];
+  // What the grid itself wrote into the list (so that redrawing does not interrupt typing), the signature of what is drawn, and a counter for outside changes
+  let written = null, sig = "", ver = 0, restSize = null, restNote = null;
+  // Write the boxes into the list: the first empty box ends the list
+  const write = () => { const out = []; for (const v of bx) { if (v === "") break; out.push(Number(v)); } written = out.join(", "); inp.value = written; inp.dispatchEvent(new Event("input")); };
   // Draw the boxes
   const draw = a => {
     if (!a || a.error) return;
-    // The sizes now: one number per box, in order
-    const vals = inp.value.split(/[\s,;]+/).filter(x => x !== "").map(Number);
-    // The boxes that hold a workload now (from the plan of the saved sizes): box number to workload
+    // The list was changed from outside (the pencil, the fill button, a save): take it over
+    if (inp.value !== written) { bx = inp.value.split(/[\s,;]+/).filter(x => x !== ""); written = inp.value; ver++; }
+    // The boxes that hold a workload now (from the plan of the saved sizes): position to workload
     const used = {}; (a.budget.Plan || []).forEach(r => { if (r.Kind === "running" && r.Box > 0) used[r.Box] = String(r.Name).split("/")[0]; });
-    // One box per slot; more when more sizes are typed
-    const n = Math.max(a.state.Replicas || 0, vals.length, 1);
-    // Draw again only when something changed (a new picture arrives every few seconds)
-    const now = [n, a.state.Replicas, inp.disabled, JSON.stringify(used), inp.value === written ? "own" : inp.value].join("|");
-    if (now === sig) return; sig = now;
-    grid.replaceChildren();
+    // The rest slice of the saved plan: its size is calculated from what is left
+    const rest = (a.budget.Plan || []).find(r => r.Kind === "remainder") || null, restText = rest && rest.Fits ? n1(rest.PlannedGiB) + " GiB" : "too small to use";
+    // Draw again only when the structure changed (a new picture arrives every few seconds); the size of the rest only gets new text
+    const now = [bx.length, ver, a.state.Replicas, inp.disabled, JSON.stringify(used)].join("|");
+    if (now === sig) { if (restSize) restSize.textContent = restText; return; } sig = now;
+    grid.replaceChildren(); restSize = null; restNote = null;
+    const n = bx.length;
+    // Nothing typed yet: say how it works
+    if (!n) { const hint = el("div", "", "No splits typed: every workload uses perPodGiB. Add a split to plan sizes; the last split is always the rest of the free memory."); hint.style.cssText = "color:var(--muted);font-size:0.85rem;align-self:center;margin-right:10px"; grid.append(hint); }
+    // One box per typed split
     for (let i = 1; i <= n; i++) {
-      const box = el("div", "pbox" + (used[i] ? " used" : "")), lab = el("b", "", "Slice " + i), f = el("input"); f.type = "number"; f.step = "any"; f.min = "0.1"; f.value = vals[i - 1] !== undefined ? vals[i - 1] : "";
+      const box = el("div", "pbox" + (used[i] ? " used" : "")), lab = el("b", "", "Slice " + i), f = el("input"); f.type = "number"; f.step = "any"; f.min = "0.1"; f.value = bx[i - 1];
       // A box is locked while its workload runs, and while the field itself is locked (pencil)
       f.disabled = inp.disabled || !!used[i]; f.dataset.box = i;
       box.append(lab, f);
       // The note under the box: who uses it, or that the slot does not exist yet
       const note = el("small", "", used[i] ? "in use by " + used[i] + ": locked" : i > (a.state.Replicas || 0) ? "no slot yet (Apply adds slots)" : "free"); note.style.color = used[i] ? "#1f5a38" : "var(--muted)"; box.append(note);
-      // Typing in a box writes the list: boxes in order, the first empty box ends the list
-      f.oninput = () => {
-        const out = []; for (const g of grid.querySelectorAll("input")) { if (g.value === "") break; out.push(Number(g.value)); }
-        written = out.join(", "); inp.value = written; inp.dispatchEvent(new Event("input"));
-      };
+      // Typing in a box writes the list
+      f.oninput = () => { bx[i - 1] = f.value; write(); };
       grid.append(box);
     }
+    // The last split is always the rest: calculated, not typed (shown as soon as one split is typed)
+    if (n) {
+      const box = el("div", "pbox rest"), lab = el("b", "", "Slice " + (n + 1) + " (the rest)"); restSize = el("strong", "", restText);
+      restNote = el("small", "", n + 1 > (a.state.Replicas || 0) ? "no slot yet (Apply adds slots)" : "what is left: calculated"); restNote.style.color = "var(--muted)"; box.append(lab, restSize, restNote); grid.append(box);
+    }
+    // Add a split before the rest, or remove the last typed one (not while it holds a running workload)
+    const add = el("button", "plain", "+ Add a split"), del = el("button", "plain", "\u2212 Remove last split"); add.type = del.type = "button";
+    add.style.cssText = del.style.cssText = "align-self:center;padding:3px 10px;font-size:0.8rem";
+    add.disabled = inp.disabled || n >= 31; del.disabled = inp.disabled || !n || !!used[n];
+    add.title = inp.disabled ? "click the red pen to edit" : ""; del.title = used[n] ? "this split holds a running workload" : inp.disabled ? "click the red pen to edit" : "";
+    add.onclick = () => { bx.push(""); ver++; draw(last); const ins = grid.querySelectorAll("input"); if (ins.length) ins[ins.length - 1].focus(); };
+    del.onclick = () => { bx.pop(); write(); ver++; draw(last); };
+    grid.append(add, del);
   };
   // The page draws it with every new picture; the pencil and the fill button change the field, so draw after them too
   planGridRedraw = draw; pen.addEventListener("click", () => setTimeout(() => draw(last), 0));
@@ -1112,7 +1186,7 @@ function drawPlanHelp(help, a) {
   // The room the layout is planned in: what is free plus what the running workloads hold
   const room = b.FreeGiB + rows.filter(r => r.Kind === "running").reduce((x, r) => x + r.MeasuredGiB, 0);
   // Two plain sentences on how to read the table
-  help.replaceChildren(el("div", "", "This is a what-if plan, not what is used now. Every slice reserves its size plus a 1 GiB margin, loaded or not, so you can see whether all slices can be full at the same time. Room left = what remains after reserving this slice and the ones above it."));
+  help.replaceChildren(el("div", "", "This is a what-if plan, not what is used now. Every slice reserves its size plus a " + n1(a.config.marginGiB) + " GiB margin, loaded or not, so you can see whether all slices can be full at the same time. Room left = what remains after reserving this slice and the ones above it. The last slice is the rest: whatever is left after all the others."));
   // Table: slice, size, memory it takes, room left, result
   const t = el("table"); t.innerHTML = "<tr><th>Slice</th><th>Size</th><th>Reserved (size + margin)</th><th>Room left after reserving</th><th>Result</th></tr>";
   // The first line is the room itself, so that the subtraction can be followed
@@ -1122,11 +1196,11 @@ function drawPlanHelp(help, a) {
   // One line per slice
   rows.forEach(r => {
     // The name: its number, and who holds it when it runs
-    const num = r.Box > 0 ? "Slice " + r.Box : "Extra", name = r.Kind === "running" ? num + ": " + r.Name.split("/")[0].slice(0, 24) : r.Kind === "remainder" ? num + ": the rest" : num;
+    const num = r.Slice > 0 ? "Slice " + r.Slice : "Extra", name = r.Kind === "running" ? num + ": " + r.Name.split("/")[0].slice(0, 24) : r.Kind === "remainder" ? num + ": the rest" : num;
     // The size: the typed size, or what a workload that no slice holds measures
     const size = r.Kind === "remainder" ? (r.Fits ? gib(r.PlannedGiB) : "\u2013") : gib(r.PlannedGiB > 0 ? r.PlannedGiB : r.MeasuredGiB);
     // What it takes from the room
-    const takes = r.Kind === "remainder" ? "all that is left" : r.Kind === "planned" && !r.Fits ? gib(r.NeedGiB) + " (not reserved)" : gib(r.NeedGiB);
+    const takes = r.Kind === "remainder" ? "what is left after all the other slices" : r.Kind === "planned" && !r.Fits ? gib(r.NeedGiB) + " (not reserved)" : gib(r.NeedGiB);
     // The room left after it: a minus becomes words
     const left = r.LeftGiB, over = left < -0.05;
     // The cell for the room left
@@ -1332,16 +1406,20 @@ $("save").onclick = () => {
   // Collect the values from the form
   const body = {}, rows = [];
   // Read each input by its kind and note every difference
-  document.querySelectorAll("#setform input[data-key]").forEach(i => { const k = i.dataset.key, v = valueOf(i); body[k] = v; if (!same(v, baseline[k] === null && i.dataset.list ? [] : baseline[k])) rows.push([k, shown(baseline[k] || ""), shown(v)]); });
+  let reordered = false;
+  document.querySelectorAll("#setform input[data-key]").forEach(i => { const k = i.dataset.key; let v = valueOf(i);
+    // The sizes are saved largest first (Slice 1 = the biggest); note when that changes the typed order
+    if (k === "plannedGiB") { const sorted = v.slice().sort((x, y) => y - x); reordered = !same(v, sorted); v = sorted; }
+    body[k] = v; if (!same(v, baseline[k] === null && i.dataset.list ? [] : baseline[k])) rows.push([k, shown(baseline[k] || ""), shown(v)]); });
   // Nothing changed: say so and stop
-  if (!rows.length) { $("setmsg").className = "msg info"; $("setmsg").textContent = "no changes to save"; return; }
+  if (!rows.length) { $("setmsg").className = "msg info"; $("setmsg").textContent = "no changes to save" + (reordered ? " (the sizes are saved largest first, so the boxes are back in that order)" : ""); if (reordered) { formBuilt = false; refresh(); } return; }
   // Keep the values until the word is typed
   pending = body; $("setmsg").textContent = "";
   // Table of changes with the impact of each
   const tb = el("table"); tb.innerHTML = "<tr><th>Setting</th><th>Old</th><th>New</th><th>Impact</th></tr>";
   rows.forEach(r => { const tr = el("tr"); [r[0], String(r[1]), String(r[2]), (TIPS[r[0]] || [])[1] || ""].forEach(x => tr.append(el("td", "", x))); tb.append(tr); });
   // Show the table and ask for the word
-  $("chg").replaceChildren(el("div", "msg warn", "These settings are written to the settings file. Nothing in the cluster changes now."), tb);
+  $("chg").replaceChildren(el("div", "msg warn", "These settings are written to the settings file. Nothing in the cluster changes now." + (reordered ? " The sizes are saved largest first; the last slice is always the rest." : "")), tb);
   $("chgword").value = ""; $("chgword").dispatchEvent(new Event("input")); $("chgok").disabled = true; $("chgmsg").textContent = ""; $("chgdlg").showModal();
 };
 // OK works only after the exact word

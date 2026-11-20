@@ -420,6 +420,8 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		// Keep the list empty, not null
 		cfg.PlannedGiB = []float64{}
 	}
+	// The sizes are saved largest first, so that Slice 1 is the biggest and the numbers stay fixed from then on
+	sort.Sort(sort.Reverse(sort.Float64Slice(cfg.PlannedGiB)))
 	// Check and save the settings file
 	if err := saveConfig(cfg, s.configPath); err != nil {
 		// Explain the usual reason

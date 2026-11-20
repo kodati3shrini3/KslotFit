@@ -7,7 +7,9 @@ package main
 
 // Import the standard library packages used by the tests
 import (
+	"encoding/json" // json reads the settings file back
 	"fmt"           // fmt builds the pretend kubectl output
+	"os"            // os reads the settings file
 	"path/filepath" // filepath builds test paths
 	"strings"       // strings inspects the pretend command line
 	"sync"          // sync protects the pretend cluster
@@ -493,10 +495,10 @@ func TestBoxNumbersStayPut(t *testing.T) {
 	idle, _ := ComputeBudget(boxIn())
 	// The order and sizes
 	for i, want := range []float64{29, 22, 11} {
-		// Compare
-		if r := idle.Plan[i]; r.Box != i+1 || r.PlannedGiB != want {
+		// Compare (the row of the typed position, wherever the size order puts it)
+		if r := rowByBox(idle, i+1); r.Kind != "planned" || r.PlannedGiB != want {
 			// Report
-			t.Fatalf("idle row %d wrong: %+v", i, r)
+			t.Fatalf("idle box %d wrong: %+v", i+1, r)
 		}
 	}
 	// A 21.9 GiB model runs (measured 21.5): it takes box 2 and the order does not change
@@ -506,13 +508,18 @@ func TestBoxNumbersStayPut(t *testing.T) {
 		// Report
 		t.Fatalf("box 2 not taken by the model: %+v", busy.Plan)
 	}
-	// The order of the box numbers
+	// The slices are numbered 1, 2, 3, ... in the order shown, and the rest is the last one
 	for i := 1; i < len(busy.Plan); i++ {
-		// Numbers rise
-		if busy.Plan[i].Box < busy.Plan[i-1].Box {
+		// Numbers rise by one and positions never go down
+		if busy.Plan[i].Slice != busy.Plan[i-1].Slice+1 || busy.Plan[i].Box < busy.Plan[i-1].Box {
 			// Report
-			t.Fatalf("rows not in box order: %+v", busy.Plan)
+			t.Fatalf("rows not in slice order: %+v", busy.Plan)
 		}
+	}
+	// The rest comes last
+	if busy.Plan[len(busy.Plan)-1].Kind != "remainder" {
+		// Report
+		t.Fatalf("the rest is not the last slice: %+v", busy.Plan)
 	}
 }
 
@@ -606,6 +613,117 @@ func TestFriendlySettingsErrors(t *testing.T) {
 		if code == 200 || !strings.Contains(msg, want) || !strings.HasPrefix(msg, "Not saved: ") {
 			// Report
 			t.Fatalf("%s: code %d, message %q, wanted %q", body, code, msg, want)
+		}
+	}
+}
+
+// TestSettingsSavedLargestFirst checks that the planned sizes are saved largest first, so that Slice 1 is the biggest
+func TestSettingsSavedLargestFirst(t *testing.T) {
+	// The window
+	s, _, _ := modelSetup(t)
+	// Its handler
+	h := s.routes()
+	// The folder of the settings file must exist
+	os.MkdirAll(filepath.Dir(s.configPath), 0o755)
+	// Save the sizes in a mixed order
+	if code, out := call(h, "POST", "/api/settings", "127.0.0.1:8762", "secret", `{"plannedGiB":[8,39,0.1,23]}`); code != 200 {
+		// Report
+		t.Fatalf("save failed: %d %v", code, out)
+	}
+	// What the window shows now
+	_, st := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	// The saved list
+	cfg, _ := st["config"].(map[string]any)
+	// Its sizes
+	got, _ := cfg["plannedGiB"].([]any)
+	// Largest first
+	want := []float64{39, 23, 8, 0.1}
+	// Same length
+	if len(got) != len(want) {
+		// Report
+		t.Fatalf("saved sizes: %v", got)
+	}
+	// Same order
+	for i, w := range want {
+		// Compare each size
+		if got[i].(float64) != w {
+			// Report
+			t.Fatalf("saved sizes %v, want %v", got, want)
+		}
+	}
+	// The settings file on disk is sorted too
+	data, err := os.ReadFile(s.configPath)
+	// It must exist
+	if err != nil {
+		// Report
+		t.Fatal(err)
+	}
+	// Read it back
+	var disk Config
+	// Parse
+	if err := json.Unmarshal(data, &disk); err != nil || len(disk.PlannedGiB) != 4 || disk.PlannedGiB[0] != 39 || disk.PlannedGiB[3] != 0.1 {
+		// Report
+		t.Fatalf("file not sorted: %v %v", disk.PlannedGiB, err)
+	}
+}
+
+// TestRestIsAlwaysLast checks that the rest is the last split, whatever its size, and that the numbers follow the typed order
+func TestRestIsAlwaysLast(t *testing.T) {
+	// Two typed sizes and a rest that is bigger than the small one
+	in := planInput()
+	// The typed sizes
+	in.Planned = []float64{40, 0.1}
+	// Calculate
+	res, _ := ComputeBudget(in)
+	// Three rows in typed order: 40, 0.1 and the rest last
+	if len(res.Plan) != 3 {
+		// Report
+		t.Fatalf("unexpected plan: %+v", res.Plan)
+	}
+	// The expected order: kind, typed position (Box) and number shown (Slice)
+	for i, want := range []struct {
+		kind       string
+		box, slice int
+	}{{"planned", 1, 1}, {"planned", 2, 2}, {"remainder", 3, 3}} {
+		// Compare each row
+		if r := res.Plan[i]; r.Kind != want.kind || r.Box != want.box || r.Slice != want.slice {
+			// Report
+			t.Fatalf("row %d is %s box %d slice %d, want %+v: %+v", i, r.Kind, r.Box, r.Slice, want, res.Plan)
+		}
+	}
+	// A rest that is bigger than every typed size is still last
+	in.Planned = []float64{10, 5}
+	// Calculate
+	res, _ = ComputeBudget(in)
+	// The rest is Slice 3
+	if r := res.Plan[len(res.Plan)-1]; r.Kind != "remainder" || r.Slice != 3 || r.PlannedGiB <= 10 {
+		// Report
+		t.Fatalf("the big rest should be the last slice: %+v", res.Plan)
+	}
+	// The rest is exactly what is left: free memory minus the typed sizes and one margin each
+	if want := res.FreeGiB - (10 + 1) - (5 + 1) - 1; !close2(res.RemainderGiB, want) {
+		// Report
+		t.Fatalf("rest %.2f, want %.2f: %+v", res.RemainderGiB, want, res)
+	}
+}
+
+// TestDefaultPlanSlicesNumbered checks that the default plan (no sizes typed) numbers its slices 1, 2, 3, ...
+func TestDefaultPlanSlicesNumbered(t *testing.T) {
+	// No sizes typed: every planned workload has the default size
+	in := planInput()
+	// Calculate
+	res, _ := ComputeBudget(in)
+	// At least two default rows are expected in the usual test input
+	if len(res.Plan) < 2 {
+		// Report
+		t.Fatalf("too few rows: %+v", res.Plan)
+	}
+	// The numbers go 1, 2, 3, ... in the order shown
+	for i, r := range res.Plan {
+		// Compare
+		if r.Slice != i+1 {
+			// Report
+			t.Fatalf("row %d has slice number %d: %+v", i, r.Slice, res.Plan)
 		}
 	}
 }

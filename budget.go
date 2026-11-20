@@ -15,8 +15,8 @@ import (
 	"sort"   // sort puts the running workloads in order of size
 )
 
-// planMarginGiB is added to every workload in the plan, so that memory is not pushed to its limit (fixed for now)
-const planMarginGiB = 1.0
+// maxMarginGiB is the largest margin a user may set (a bigger one can only be a typing mistake)
+const maxMarginGiB = 4.0
 
 // minRemainderGiB is the smallest size the leftover memory must have, after its margin, to count as a slot
 const minRemainderGiB = 1.0
@@ -42,7 +42,8 @@ type PlanRow struct {
 	Fits        bool    // true when the free memory covers it
 	Note        string  // short remark for the page
 	LeftGiB     float64 // free memory left after this row (what the helper in Settings shows while typing)
-	Box         int     // number of the box: the position of its size in plannedGiB (the rest has the next number; 0 for a running workload that no box holds)
+	Box         int     // position of the size in plannedGiB (the rest has the next position; 0 for a running workload that no box holds); used inside the program and by the settings boxes
+	Slice       int     // the number shown to the user: the typed splits in order, the rest last (0 for a running workload that no slice holds)
 }
 
 // BudgetInput holds every number the budget needs; all come from settings or live readings
@@ -53,6 +54,7 @@ type BudgetInput struct {
 	ReserveGiB      float64      // memory that must always stay free
 	RunningGiB      float64      // GPU memory used right now by GPU processes (from nvidia-smi)
 	HeldBackGiB     float64      // memory held back for models that are stopped but expected to start
+	MarginGiB       float64      // margin added to every workload in the plan, so that memory is not pushed to its limit (setting marginGiB)
 	PerPodGiB       float64      // default size of a planned workload when no sizes are typed
 	GreenPercent    float64      // a split may fill memory only up to this share of the pool
 	RedPercent      float64      // from this share of the pool on the machine is in the red zone
@@ -109,6 +111,11 @@ func ComputeBudget(in BudgetInput) (BudgetResult, error) {
 	if in.PerPodGiB <= 0 {
 		// Return an empty result and a clear error
 		return BudgetResult{}, errors.New("per-pod memory must be greater than 0 GiB")
+	}
+	// Refuse a margin below zero or above the maximum
+	if in.MarginGiB < 0 || in.MarginGiB > maxMarginGiB {
+		// Return an empty result and a clear error
+		return BudgetResult{}, errors.New("margin must be between 0 and 4 GiB")
 	}
 	// Refuse a pool of zero or less, because shares of it are meaningless
 	if in.PoolGiB <= 0 {
@@ -230,7 +237,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 			}
 		}
 		// The row of this running workload
-		row := PlanRow{Kind: "running", Name: r.Name, MeasuredGiB: r.GiB, MarginGiB: planMarginGiB, Fits: true}
+		row := PlanRow{Kind: "running", Name: r.Name, MeasuredGiB: r.GiB, MarginGiB: in.MarginGiB, Fits: true}
 		// A matched size: the room it may still grow into, plus the margin, stays free
 		if best >= 0 {
 			// Take the planned size
@@ -238,19 +245,19 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 			// Remember it for the page
 			row.PlannedGiB, row.Box = in.Planned[best], best+1
 			// Headroom = planned size minus measured memory, plus the margin; the layout view counts the full box
-			row.NeedGiB = in.Planned[best] - r.GiB + planMarginGiB
+			row.NeedGiB = in.Planned[best] - r.GiB + in.MarginGiB
 			// The layout view
 			if in.Layout {
 				// The whole box and its margin
-				row.NeedGiB = in.Planned[best] + planMarginGiB
+				row.NeedGiB = in.Planned[best] + in.MarginGiB
 			}
 		} else {
 			// No planned size holds it: only the margin stays free
-			row.NeedGiB = planMarginGiB
+			row.NeedGiB = in.MarginGiB
 			// The layout view counts what it holds
 			if in.Layout {
 				// Measured memory and margin
-				row.NeedGiB = r.GiB + planMarginGiB
+				row.NeedGiB = r.GiB + in.MarginGiB
 			}
 			// Say so when sizes were typed
 			if len(in.Planned) > 0 {
@@ -270,7 +277,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 	// No sizes typed: every planned workload has the default size
 	if len(in.Planned) == 0 {
 		// How many default workloads fit (each needs its size plus the margin)
-		need := in.PerPodGiB + planMarginGiB
+		need := in.PerPodGiB + in.MarginGiB
 		// Count only when there is room
 		if rem > 0 {
 			// Whole workloads only
@@ -279,7 +286,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 		// Show the first rows of the default plan
 		for k := 0; k < added && k < maxPlanRows; k++ {
 			// One default row
-			out.Plan = append(out.Plan, PlanRow{Kind: "planned", PlannedGiB: in.PerPodGiB, MarginGiB: planMarginGiB, NeedGiB: need, Fits: true, Note: "default size (perPodGiB)", LeftGiB: rem - float64(k+1)*need, Box: k + 1})
+			out.Plan = append(out.Plan, PlanRow{Kind: "planned", PlannedGiB: in.PerPodGiB, MarginGiB: in.MarginGiB, NeedGiB: need, Fits: true, Note: "default size (perPodGiB)", LeftGiB: rem - float64(k+1)*need, Box: k + 1, Slice: k + 1})
 		}
 		// Nothing more to do without typed sizes: there is no remainder slot
 		return added
@@ -292,9 +299,9 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 			continue
 		}
 		// Memory this workload asks for: its size plus the margin
-		need := p + planMarginGiB
+		need := p + in.MarginGiB
 		// The row of this planned workload
-		row := PlanRow{Kind: "planned", PlannedGiB: p, MarginGiB: planMarginGiB, NeedGiB: need, Box: i + 1}
+		row := PlanRow{Kind: "planned", PlannedGiB: p, MarginGiB: in.MarginGiB, NeedGiB: need, Box: i + 1}
 		// It fits when the memory left covers it
 		if need <= rem+1e-9 {
 			// Take its memory
@@ -313,9 +320,9 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 		out.Plan = append(out.Plan, row)
 	}
 	// The last slot is what is left, with its margin taken off
-	size := rem - planMarginGiB
+	size := rem - in.MarginGiB
 	// The row of the remainder
-	row := PlanRow{Kind: "remainder", MarginGiB: planMarginGiB, NeedGiB: math.Max(rem, 0), LeftGiB: math.Max(rem, 0), Box: len(in.Planned) + 1}
+	row := PlanRow{Kind: "remainder", MarginGiB: in.MarginGiB, NeedGiB: math.Max(rem, 0), LeftGiB: math.Max(rem, 0), Box: len(in.Planned) + 1}
 	// It counts as a slot when it is big enough to be useful
 	if size >= minRemainderGiB {
 		// Show its size
@@ -330,18 +337,50 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 	}
 	// Keep the row
 	out.Plan = append(out.Plan, row)
-	// Show the rows in box order, so that a box keeps its place whatever is loaded or unloaded (a workload that no box holds comes before the rest)
-	rank := func(r PlanRow) float64 {
-		// A running workload without a box
+	// Show the rows in slice order: the typed splits in their order, and the rest always last (it is the last split, never an extra one)
+	group := func(r PlanRow) int {
+		// A running workload that no slice holds has no number: it comes first when no sizes were typed, else last
 		if r.Kind == "running" && r.Box == 0 {
-			// Between the typed boxes and the rest
-			return float64(len(in.Planned)) + 0.5
+			// Unnumbered
+			if len(in.Planned) == 0 {
+				// First
+				return 0
+			}
+			// Last
+			return 2
 		}
-		// Boxes by their number
-		return float64(r.Box)
+		// Every other row holds a slice
+		return 1
 	}
-	// Sort (stable, so equal ranks keep their order)
-	sort.SliceStable(out.Plan, func(i, j int) bool { return rank(out.Plan[i]) < rank(out.Plan[j]) })
+	// Sort (stable, so equal rows keep their order)
+	sort.SliceStable(out.Plan, func(i, j int) bool {
+		// The two rows
+		x, y := out.Plan[i], out.Plan[j]
+		// Different groups: by group
+		if group(x) != group(y) {
+			// Lower group first
+			return group(x) < group(y)
+		}
+		// Unnumbered rows keep their order
+		if group(x) != 1 {
+			// Equal
+			return false
+		}
+		// The position decides: typed splits first, the rest after them
+		return x.Box < y.Box
+	})
+	// Number the slices in the order shown
+	number := 0
+	// Walk the rows
+	for i := range out.Plan {
+		// Only rows that hold a slice get a number
+		if group(out.Plan[i]) == 1 {
+			// Next number
+			number++
+			// Remember it
+			out.Plan[i].Slice = number
+		}
+	}
 	// The memory left after each row, in the order shown (the end value is the same as before)
 	left := start
 	// Walk the rows

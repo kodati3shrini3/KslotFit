@@ -17,7 +17,8 @@ import (
 func planInput() BudgetInput {
 	// Return one filled input that each test adjusts
 	return BudgetInput{
-		PoolGiB: 121.7, Unified: true, AvailGiB: 101.8, // 19.9 GiB in use by other programs
+		MarginGiB: 1,                                     // the margin the old expectations were written for
+		PoolGiB:   121.7, Unified: true, AvailGiB: 101.8, // 19.9 GiB in use by other programs
 		ReserveGiB: 20, GreenPercent: 70, RedPercent: 80, // the agreed limits
 		PerPodGiB: 7, SlotsInUse: 0, CurrentReplicas: 2, // default size and current slots
 		Ceiling: 0, HardMax: 6, // automatic ceiling, hard maximum 6
@@ -47,8 +48,8 @@ func TestPlanUserExample(t *testing.T) {
 		// Report the wrong values
 		t.Fatalf("unexpected ceiling: %+v", res)
 	}
-	// Three rows: two planned and the remainder
-	if len(res.Plan) != 3 || res.Plan[2].Kind != "remainder" || !res.Plan[2].Fits {
+	// Three rows: two planned and the remainder (shown in size order, so the remainder is not necessarily last)
+	if rem := rowByBox(res, 3); len(res.Plan) != 3 || rem.Kind != "remainder" || !rem.Fits {
 		// Report the wrong plan
 		t.Fatalf("unexpected plan: %+v", res.Plan)
 	}
@@ -182,7 +183,7 @@ func TestCeilingCapAndAuto(t *testing.T) {
 // TestOverCommittedPlan checks that nothing fits and nothing breaks when memory is already over the limit
 func TestOverCommittedPlan(t *testing.T) {
 	// A machine like the 32 GiB example with 19 GiB used by other programs
-	in := BudgetInput{PoolGiB: 32, Unified: true, AvailGiB: 13, ReserveGiB: 20, GreenPercent: 70, RedPercent: 80, PerPodGiB: 7, Planned: []float64{5}, HardMax: 6}
+	in := BudgetInput{MarginGiB: 1, PoolGiB: 32, Unified: true, AvailGiB: 13, ReserveGiB: 20, GreenPercent: 70, RedPercent: 80, PerPodGiB: 7, Planned: []float64{5}, HardMax: 6}
 	// Run the calculation
 	res, err := ComputeBudget(in)
 	// No error, no room
@@ -411,9 +412,77 @@ func TestPlanLeftGiB(t *testing.T) {
 	in.Planned = []float64{27, 8}
 	// Run the calculation
 	res, _ := ComputeBudget(in)
-	// The two planned rows and the remainder
-	if len(res.Plan) != 3 || !close2(res.Plan[0].LeftGiB, 37.3) || !close2(res.Plan[1].LeftGiB, 28.3) || res.Plan[2].LeftGiB != 0 {
+	// The two planned rows and the remainder (found by their position in the typed list, because the rows are shown in size order)
+	if len(res.Plan) != 3 || !close2(rowByBox(res, 1).LeftGiB, 37.3) || !close2(rowByBox(res, 2).LeftGiB, 28.3) || rowByBox(res, 3).LeftGiB != 0 {
 		// Report the wrong values
 		t.Fatalf("unexpected left values: %+v", res.Plan)
+	}
+}
+
+// TestMarginSetting checks that the margin is a setting: default half a GiB, used by the plan, refused when out of range
+func TestMarginSetting(t *testing.T) {
+	// The default settings carry half a GiB
+	if d := defaultConfig(); d.MarginGiB != 0.5 || d.validate() != nil {
+		// Report
+		t.Fatalf("default margin %v, validate %v", d.MarginGiB, d.validate())
+	}
+	// A plan with a typed size: the need is the size plus the margin
+	in := planInput()
+	// One typed size
+	in.Planned = []float64{20}
+	// Margin 0.5
+	in.MarginGiB = 0.5
+	// Calculate
+	res, err := ComputeBudget(in)
+	// It must work
+	if err != nil {
+		// Stop
+		t.Fatal(err)
+	}
+	// The first row needs 20.5
+	if r := rowByBox(res, 1); !close2(r.NeedGiB, 20.5) || !close2(r.MarginGiB, 0.5) {
+		// Report
+		t.Fatalf("need %.2f margin %.2f, want 20.5 and 0.5", r.NeedGiB, r.MarginGiB)
+	}
+	// A bigger margin leaves less for the rest
+	big := in
+	// 2 GiB margin
+	big.MarginGiB = 2
+	// Calculate
+	res2, _ := ComputeBudget(big)
+	// The rest shrinks by the extra margin of both rows (1.5 each)
+	if !close2(res.RemainderGiB-res2.RemainderGiB, 3) {
+		// Report
+		t.Fatalf("rest %.2f then %.2f", res.RemainderGiB, res2.RemainderGiB)
+	}
+	// Out of range is refused, in the calculation and in the settings
+	for _, v := range []float64{-0.1, 4.1} {
+		// Calculation
+		bad := in
+		// The value
+		bad.MarginGiB = v
+		// Refused
+		if _, err := ComputeBudget(bad); err == nil {
+			// Report
+			t.Fatalf("margin %v accepted by the calculation", v)
+		}
+		// Settings
+		c := defaultConfig()
+		// The value
+		c.MarginGiB = v
+		// Refused
+		if c.validate() == nil {
+			// Report
+			t.Fatalf("margin %v accepted by the settings", v)
+		}
+	}
+	// Zero is allowed
+	c := defaultConfig()
+	// No margin
+	c.MarginGiB = 0
+	// Accepted
+	if c.validate() != nil {
+		// Report
+		t.Fatal("margin 0 refused")
 	}
 }
