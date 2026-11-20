@@ -24,10 +24,11 @@ func budgetInputFrom(cfg Config, st State) BudgetInput {
 		ReserveGiB:      cfg.ReserveGiB,            // reserve from the settings
 		RunningGiB:      st.RunningGiB,             // live GPU memory of running pods
 		HeldBackGiB:     cfg.HeldBackGiB,           // held-back memory from the settings
-		PerPodGiB:       cfg.PerPodGiB,             // per-pod memory from the settings
+		PerPodGiB:       cfg.PerPodGiB,             // default size of a planned workload from the settings
 		GreenPercent:    cfg.GreenPercent,          // green zone limit from the settings
 		RedPercent:      cfg.RedPercent,            // red zone limit from the settings
-		SpareSlots:      cfg.SpareSlots,            // spare slots from the settings
+		Running:         runningPods(st),           // running workloads with their measured GPU memory
+		Planned:         cfg.PlannedGiB,            // planned sizes typed in the settings
 		SlotsInUse:      st.SlotsInUse,             // live slots in use
 		CurrentReplicas: st.Replicas,               // live replicas value of the ConfigMap
 		Ceiling:         cfg.SlotCeiling,           // ceiling from the settings
@@ -35,8 +36,39 @@ func budgetInputFrom(cfg Config, st State) BudgetInput {
 	}
 }
 
-// perPodGuessWarning returns a warning when a running workload uses more GPU memory than the perPodGiB setting, else an empty text
+// runningPods lists the running workloads that already show GPU memory, for the plan
+func runningPods(st State) []RunningPod {
+	// The list to hand back
+	var out []RunningPod
+	// Look at every GPU pod
+	for _, p := range st.Pods {
+		// Only running workloads with a measured memory count
+		if p.Phase == "Running" && p.MemGiB > 0 {
+			// Keep name and memory
+			out = append(out, RunningPod{Name: p.Namespace + "/" + p.Name, GiB: p.MemGiB})
+		}
+	}
+	// Hand the list back
+	return out
+}
+
+// perPodGuessWarning returns a warning when a running workload uses more GPU memory than the planned size (the biggest plannedGiB size, or perPodGiB when no sizes are typed), else an empty text
 func perPodGuessWarning(cfg Config, st State) string {
+	// The planned size and the name of the setting that holds it
+	limit, setting := cfg.PerPodGiB, "perPodGiB"
+	// Typed sizes replace the default: the biggest one is the limit
+	if len(cfg.PlannedGiB) > 0 {
+		// Start from the first size
+		limit, setting = cfg.PlannedGiB[0], "plannedGiB"
+		// Look for a bigger one
+		for _, v := range cfg.PlannedGiB {
+			// Keep the biggest
+			if v > limit {
+				// A bigger size
+				limit = v
+			}
+		}
+	}
 	// The measured memory of every running workload that already shows memory
 	var used []string
 	// Whether one of them is above the guess
@@ -51,7 +83,7 @@ func perPodGuessWarning(cfg Config, st State) string {
 		// Remember the measured value with one decimal
 		used = append(used, strconv.FormatFloat(p.MemGiB, 'f', 1, 64))
 		// Compare with the guess
-		if p.MemGiB > cfg.PerPodGiB {
+		if p.MemGiB > limit {
 			// At least one workload is bigger than the guess
 			above = true
 		}
@@ -67,6 +99,11 @@ func perPodGuessWarning(cfg Config, st State) string {
 	if len(used) > 1 {
 		// Join with commas and a final "and"
 		list = strings.Join(used[:len(used)-1], ", ") + " and " + used[len(used)-1]
+	}
+	// Typed sizes: the biggest planned size is too small for a running workload
+	if setting == "plannedGiB" {
+		// Build the warning with the live numbers
+		return "your biggest planned size is " + strconv.FormatFloat(limit, 'f', -1, 64) + " GiB (plannedGiB), but your running workloads use " + list + " GiB. The plan is too small for them, so the slot count may be too high. Check plannedGiB in Settings."
 	}
 	// Build the warning with the live numbers
 	return "memory per workload is set to " + strconv.FormatFloat(cfg.PerPodGiB, 'f', -1, 64) + " GiB (perPodGiB), but your running workloads use " + list + " GiB. The \"more workloads that fit\" figure is too high. Check perPodGiB in Settings."
@@ -98,11 +135,6 @@ func stateWarnings(cfg Config, st State, res BudgetResult) []string {
 	if res.OverCommitted {
 		// Warn about the shortage
 		ws = append(ws, fmt.Sprintf("no room for another workload: %.1f GiB short of the green zone and reserve rules", -res.FreeGiB))
-	}
-	// A missing spare slot is worth knowing
-	if res.Spare < cfg.SpareSlots {
-		// Warn that the spare could not be kept
-		ws = append(ws, fmt.Sprintf("the green zone has no room for %d spare slot(s)", cfg.SpareSlots))
 	}
 	// Slots configured beyond what the green zone fits are a risk when they get used
 	if st.Replicas > res.FitTotal {
@@ -198,17 +230,54 @@ func printReport(w io.Writer, cfg Config, st State, target int, targetGiven bool
 	fmt.Fprintf(w, "Room B: stay below %3.0f%% green  %7.1f GiB\n", in.GreenPercent, res.RoomGreenGiB)
 	// Print the free memory the budget uses
 	fmt.Fprintf(w, "= free for new pods (smaller)  %7.1f GiB\n", res.FreeGiB)
-	// Print how many extra pods fit
-	fmt.Fprintf(w, "Extra pods at %.1f GiB each: %d\n", in.PerPodGiB, res.ExtraPods)
+	// Print the plan: what each workload asks for, with the margin
+	fmt.Fprintf(w, "Plan (each workload gets +%.0f GiB margin):\n", planMarginGiB)
+	// One line per plan row
+	for _, r := range res.Plan {
+		// Describe the row by its kind
+		switch r.Kind {
+		// A running workload: measured memory and the headroom it keeps
+		case "running":
+			// Print name, measured memory and headroom
+			fmt.Fprintf(w, "  running   %-40s %6.1f GiB measured, %5.1f GiB headroom kept free%s\n", r.Name, r.MeasuredGiB, r.NeedGiB, noteSuffix(r.Note))
+		// A planned workload: size, memory needed, and whether it fits
+		case "planned":
+			// Print size, need and result
+			result := "fits"
+			// A planned size that does not fit carries its own reason, so it is shown once
+			if !r.Fits {
+				// Use the reason as the result
+				result = r.Note
+			} else if r.Note != "" {
+				// A fitting default row says where its size comes from
+				result += " (" + r.Note + ")"
+			}
+			// Print size, need and result
+			fmt.Fprintf(w, "  planned   %-40s %6.1f GiB + margin = %5.1f GiB: %s\n", "", r.PlannedGiB, r.NeedGiB, result)
+		// The last slot: what is left
+		default:
+			// Print the size of the remainder
+			fmt.Fprintf(w, "  remainder %-40s %6.1f GiB left for one more workload%s\n", "", r.PlannedGiB, noteSuffix(r.Note))
+		}
+	}
+	// Print how many extra slots fit
+	fmt.Fprintf(w, "Extra slots that fit: %d\n", res.ExtraPods)
 	// Print the total that fits
 	fmt.Fprintf(w, "Slots that fit in the green zone: %d in use + %d extra = %d\n", in.SlotsInUse, res.ExtraPods, res.FitTotal)
 
 	// Section 3: the proposal
 	fmt.Fprintln(w, "== 3. Proposal ==")
 	// Print the ceiling and the proposal
-	fmt.Fprintf(w, "Ceiling (setting): %d   Proposed replicas: %d\n", in.Ceiling, res.Proposed)
-	// Print the suggestion split into usable and spare slots
-	fmt.Fprintf(w, "Suggested ceiling from capacity: %d = %d usable + %d spare (maximum %d)\n", res.Suggested, res.Usable, res.Spare, in.HardMax)
+	ceiling := "automatic"
+	// A typed number is the user's own cap
+	if in.Ceiling > 0 {
+		// Show the number
+		ceiling = fmt.Sprintf("%d (your cap)", in.Ceiling)
+	}
+	// Print the ceiling and the proposal
+	fmt.Fprintf(w, "Ceiling (setting): %s   Proposed replicas: %d\n", ceiling, res.Proposed)
+	// Print the calculated ceiling
+	fmt.Fprintf(w, "Calculated ceiling from capacity: %d (maximum %d)\n", res.Suggested, in.HardMax)
 	// Check whether the target may be applied
 	checkErr := CheckTarget(in, res, target)
 	// Start with the normal exit code
@@ -230,8 +299,8 @@ func printReport(w io.Writer, cfg Config, st State, target int, targetGiven bool
 		// Say that apply mode would make this change
 		fmt.Fprintf(w, "%s replicas %d -> %d would be allowed\n", symbolPass, st.Replicas, target)
 	}
-	// Point to the ceiling when memory would allow more
-	if res.Suggested > in.Ceiling {
+	// Point to the ceiling when memory would allow more than the user's own cap
+	if in.Ceiling > 0 && res.Suggested > in.Ceiling {
 		// Explain how to use the suggestion
 		fmt.Fprintf(w, "%s the green zone fits more than the ceiling; raise slotCeiling in the settings to allow up to %d\n", symbolInfo, res.Suggested)
 	}
@@ -280,4 +349,15 @@ func printReport(w io.Writer, cfg Config, st State, target int, targetGiven bool
 	fmt.Fprintln(w, "REPORT ONLY - nothing was changed")
 	// Return the exit code
 	return code
+}
+
+// noteSuffix turns a note into a text that follows a report line (nothing when there is no note)
+func noteSuffix(note string) string {
+	// No note: nothing to add
+	if note == "" {
+		// Empty text
+		return ""
+	}
+	// Show the note in brackets
+	return " (" + note + ")"
 }

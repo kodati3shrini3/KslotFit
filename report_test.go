@@ -31,12 +31,16 @@ func sampleState() State {
 	return st
 }
 
-// TestReportNoAction checks the default report: ceiling 2, replicas 2, nothing to do
+// TestReportNoAction checks the report with a ceiling of 2 typed by the user: replicas 2, nothing to do
 func TestReportNoAction(t *testing.T) {
 	// Collect the report text here
 	var buf bytes.Buffer
-	// Print the report with the default settings and no wanted value
-	code := printReport(&buf, defaultConfig(), sampleState(), 0, false)
+	// The default ceiling is automatic, so the user's own cap of 2 is typed here
+	cfg := defaultConfig()
+	// The cap
+	cfg.SlotCeiling = 2
+	// Print the report with these settings and no wanted value
+	code := printReport(&buf, cfg, sampleState(), 0, false)
 	// Take the text
 	out := buf.String()
 	// The report must end normally, say "no action", warn about held-back memory and change nothing
@@ -50,8 +54,12 @@ func TestReportNoAction(t *testing.T) {
 func TestReportRefusesAboveCeiling(t *testing.T) {
 	// Collect the report text here
 	var buf bytes.Buffer
+	// The user's own cap of 2
+	cfg := defaultConfig()
+	// Set the cap
+	cfg.SlotCeiling = 2
 	// Print the report with a wanted value of 3
-	code := printReport(&buf, defaultConfig(), sampleState(), 3, true)
+	code := printReport(&buf, cfg, sampleState(), 3, true)
 	// The exit code must be the refusal code and the reason must name the ceiling
 	if code != exitRefused || !strings.Contains(buf.String(), "ceiling is 2") {
 		// Report the wrong text

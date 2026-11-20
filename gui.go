@@ -317,12 +317,21 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(r.Body)
 	// Refuse unknown setting names
 	dec.DisallowUnknownFields()
+	// An old page may still send the removed spareSlots setting, which is read and ignored
+	fc := fileConfig{Config: cfg}
 	// Read the new values over the current ones
-	if err := dec.Decode(&cfg); err != nil {
+	if err := dec.Decode(&fc); err != nil {
 		// Answer "bad request"
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "settings not understood: " + err.Error()})
 		// Stop here
 		return
+	}
+	// Use the settings that were read
+	cfg = fc.Config
+	// A null list means no sizes typed
+	if cfg.PlannedGiB == nil {
+		// Keep the list empty, not null
+		cfg.PlannedGiB = []float64{}
 	}
 	// Check and save the settings file
 	if err := saveConfig(cfg, s.configPath); err != nil {
