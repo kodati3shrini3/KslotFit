@@ -500,14 +500,14 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 	// 3. Free memory covers the need plus the margin
 	if m.NeedGiB > 0 {
 		// Memory asked from the free memory
-		need := m.NeedGiB + planMarginGiB
+		need := m.NeedGiB + cfg.MarginGiB
 		// Compare
 		if need <= b.FreeGiB+1e-9 {
 			// Fits
-			add("Free memory covers it (+1 GiB margin)", fmt.Sprintf("%.1f GiB free, %.1f GiB left after", b.FreeGiB, b.FreeGiB-need), "ok")
+			add(fmt.Sprintf("Free memory covers it (+%.1f GiB margin)", cfg.MarginGiB), fmt.Sprintf("%.1f GiB free, %.1f GiB left after", b.FreeGiB, b.FreeGiB-need), "ok")
 		} else {
 			// Does not fit
-			add("Free memory covers it (+1 GiB margin)", fmt.Sprintf("needs %.1f GiB, only %.1f GiB free", need, b.FreeGiB), "fail")
+			add(fmt.Sprintf("Free memory covers it (+%.1f GiB margin)", cfg.MarginGiB), fmt.Sprintf("needs %.1f GiB, only %.1f GiB free", need, b.FreeGiB), "fail")
 		}
 		// 4. Zone after loading
 		after := 0.0

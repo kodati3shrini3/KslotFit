@@ -21,6 +21,7 @@ func close2(a, b float64) bool {
 func sample() BudgetInput {
 	// Return one filled input that each test then adjusts
 	return BudgetInput{
+		MarginGiB:       1,     // the margin the old expectations were written for
 		PoolGiB:         121.7, // DGX Spark shared memory pool
 		Unified:         true,  // CPU and GPU share the pool
 		AvailGiB:        64.3,  // what the system reported as available
@@ -133,7 +134,7 @@ func TestHardMax(t *testing.T) {
 // TestOwnGpuMemory checks a GPU with its own memory (not a shared pool)
 func TestOwnGpuMemory(t *testing.T) {
 	// A 48 GiB GPU with one 20 GiB model, 4 GiB reserve and 7 GiB pods
-	in := BudgetInput{PoolGiB: 48, RunningGiB: 20, ReserveGiB: 4, PerPodGiB: 7, GreenPercent: 70, RedPercent: 80, SlotsInUse: 1, CurrentReplicas: 1, Ceiling: 4, HardMax: 6}
+	in := BudgetInput{MarginGiB: 1, PoolGiB: 48, RunningGiB: 20, ReserveGiB: 4, PerPodGiB: 7, GreenPercent: 70, RedPercent: 80, SlotsInUse: 1, CurrentReplicas: 1, Ceiling: 4, HardMax: 6}
 	// Run the calculation
 	res, _ := ComputeBudget(in)
 	// Reserve room 24 GiB, green room 13.6 GiB, so 1 extra workload of 7 + 1 GiB fits: suggestion 2

@@ -21,6 +21,7 @@ type Config struct {
 	ReserveGiB            float64   `json:"reserveGiB"`            // memory kept free for the system and CPU-side services
 	SlotCeiling           int       `json:"slotCeiling"`           // highest number of slots the user allows; 0 means automatic (calculated from the machine)
 	HardMaxSlots          int       `json:"hardMaxSlots"`          // upper limit of the calculated ceiling
+	MarginGiB             float64   `json:"marginGiB"`             // margin in GiB kept free around every planned workload (0 to 4)
 	PerPodGiB             float64   `json:"perPodGiB"`             // default size of a planned workload when no sizes are typed
 	PlannedGiB            []float64 `json:"plannedGiB"`            // sizes in GiB of the workloads you plan to run, in order (empty: perPodGiB for each)
 	HeldBackGiB           float64   `json:"heldBackGiB"`           // memory held back for stopped but expected models
@@ -69,6 +70,7 @@ func defaultConfig() Config {
 		ReserveGiB:            20,                                                                                // agreed reserve
 		SlotCeiling:           0,                                                                                 // automatic: the ceiling is calculated from the machine (decision 2026-11-20)
 		HardMaxSlots:          6,                                                                                 // limit for the suggestion (decision 2026-11-15)
+		MarginGiB:             0.5,                                                                               // half a GiB of safety space per workload
 		PerPodGiB:             7,                                                                                 // placeholder until measured
 		PlannedGiB:            []float64{},                                                                       // no sizes typed: perPodGiB is used for each planned workload
 		HeldBackGiB:           0,                                                                                 // nothing held back by default
@@ -151,6 +153,11 @@ func (c Config) validate() error {
 	if c.ReserveGiB < 0 || c.HeldBackGiB < 0 || c.MinPoolGiB < 0 || c.PerPodGiB <= 0 {
 		// Report the problem
 		return errors.New("memory settings must not be negative and perPodGiB must be greater than 0")
+	}
+	// The margin is a small, non-negative size
+	if c.MarginGiB < 0 || c.MarginGiB > maxMarginGiB {
+		// Report the problem
+		return errors.New("marginGiB must be between 0 and 4")
 	}
 	// The ceiling may be 0 (automatic) or a number; the hard maximum must be at least 1
 	if c.SlotCeiling < 0 || c.HardMaxSlots < 1 {
