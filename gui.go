@@ -21,6 +21,7 @@ import (
 	"os/signal"     // signal catches Ctrl+C
 	"path/filepath" // path/filepath builds and reads backup file names
 	"sort"          // sort puts the backup names in time order
+	"strconv"       // strconv reads the sizes typed in Settings
 	"strings"       // strings handles the page text and host names
 	"sync"          // sync lets only one change run at a time
 	"syscall"       // syscall names the stop signal
@@ -218,6 +219,59 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	// Send the answer
 	writeJSON(w, http.StatusOK, a)
+}
+
+// handlePlan answers with the plan for sizes typed in the Settings form, before they are saved (read-only)
+func (s *server) handlePlan(w http.ResponseWriter, r *http.Request) {
+	// Take a copy of the settings
+	s.mu.Lock()
+	// Copy while holding the lock
+	cfg := s.cfg
+	// Release the lock at once
+	s.mu.Unlock()
+	// Read the typed sizes: comma separated numbers in the query
+	sizes := []float64{}
+	// Split the text and read each number
+	for _, part := range strings.Split(r.URL.Query().Get("sizes"), ",") {
+		// Skip blanks
+		if strings.TrimSpace(part) == "" {
+			// Next part
+			continue
+		}
+		// Read one number
+		v, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		// Refuse text, zero, negative and absurd sizes, and too many sizes
+		if err != nil || v <= 0 || v > 100000 || len(sizes) >= 32 {
+			// Tell the page what is wrong
+			writeJSON(w, http.StatusOK, map[string]any{"error": "each size must be a number above 0 (at most 32 sizes)"})
+			// Stop here
+			return
+		}
+		// Keep the size
+		sizes = append(sizes, v)
+	}
+	// Use the typed sizes instead of the saved ones (this copy is never saved)
+	cfg.PlannedGiB = sizes
+	// Read the live state
+	st, err := readState(cfg)
+	// A state that cannot be read is shown as text
+	if err != nil {
+		// Tell the page
+		writeJSON(w, http.StatusOK, map[string]any{"error": err.Error()})
+		// Stop here
+		return
+	}
+	// Calculate the budget with the typed sizes
+	res, err := ComputeBudget(budgetInputFrom(cfg, st))
+	// A budget that cannot be calculated is shown as text
+	if err != nil {
+		// Tell the page
+		writeJSON(w, http.StatusOK, map[string]any{"error": err.Error()})
+		// Stop here
+		return
+	}
+	// Send the plan
+	writeJSON(w, http.StatusOK, map[string]any{"error": "", "budget": res})
 }
 
 // handleCompute answers with the share of GPU time of each pod (read-only, called every second by the page)
@@ -474,6 +528,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/state", s.guard(false, s.handleState))
 	// Read-only: share of GPU time per workload
 	mux.HandleFunc("/api/compute", s.guard(false, s.handleCompute))
+	// The plan for typed sizes (read-only)
+	mux.HandleFunc("/api/plan", s.guard(false, s.handlePlan))
 	// Read-only: prerequisites and machine check
 	mux.HandleFunc("/api/install-info", s.guard(false, s.handleInstallInfo))
 	// Read-only: change history

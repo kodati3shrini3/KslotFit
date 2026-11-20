@@ -139,6 +139,10 @@ pre { background:#2d3748; color:#e2e8f0; padding:10px; border-radius:6px; overfl
 .setrow small { color:var(--muted); }
 .setrow input:disabled { background:#f1f3f6; color:#475569; border:1px solid var(--line); cursor:not-allowed; }
 .setrow.edited input { background:#fffbeb; border-color:#d6a45e; }
+.planhelp { grid-column:1 / -1; background:#f6f8fb; border:1px solid var(--line); border-radius:6px; padding:8px 10px; font-size:0.82rem; }
+.planhelp table { width:auto; min-width:60%; margin-top:6px; }
+.planhelp .bad { color:var(--red); font-weight:600; }
+.planhelp .good { color:var(--green); font-weight:600; }
 .cell { display:flex; align-items:center; gap:6px; }
 .cell input[type=text], .cell input[type=number] { flex:1; min-width:0; }
 /* Red edit icon: unlocks one field; clicking again locks it and puts the old value back */
@@ -858,6 +862,8 @@ function buildForm(a) {
     inp.oninput = mark; inp.onchange = mark;
     // Put name, input with pen and the short description into the row
     cell.append(inp, pen); row.append(name, cell, el("small", "", HELP[k] || "")); rows[k] = row;
+    // The sizes get a live helper: it shows the memory left after each size while the user types
+    if (k === "plannedGiB") attachPlanHelper(row, inp, pen);
   });
   // Sections with plain headings; a setting that is in no section goes to "Other"
   const groups = [
@@ -874,6 +880,62 @@ function buildForm(a) {
   groups.forEach(([title, keys], n) => { const d = el("details"); d.open = n === 0; d.append(el("summary", "", title + " (" + keys.filter(k => rows[k]).length + ")")); keys.filter(k => rows[k]).forEach(k => d.append(rows[k])); f.append(d); });
   // The form is built
   formBuilt = true;
+}
+
+// Live helper under plannedGiB: asks the program for the plan of the typed sizes and shows the memory left after each one
+function attachPlanHelper(row, inp, pen) {
+  // The box under the field, hidden while the field is locked
+  const help = el("div", "planhelp"); help.hidden = true; row.append(help);
+  // A timer so that the program is asked once the typing pauses, and a counter so that an old answer never overwrites a newer one
+  let timer = null, seq = 0;
+  // Ask and draw
+  const update = () => {
+    // Locked field: nothing to show
+    if (inp.disabled) { help.hidden = true; return; }
+    // Unlocked: show the box
+    help.hidden = false;
+    // Restart the timer
+    clearTimeout(timer);
+    // Wait for a short pause in the typing
+    timer = setTimeout(async () => {
+      // This is the newest question
+      const my = ++seq, sizes = valueOf(inp);
+      // Text that is not a number above 0 cannot be planned
+      if (sizes.some(x => !(x > 0))) { help.textContent = "Type sizes as numbers above 0, separated by commas (for example 27, 8)."; return; }
+      // Ask the program for the plan of these sizes (nothing is saved)
+      let a; try { a = await api("/api/plan?sizes=" + encodeURIComponent(sizes.join(","))); } catch (e) { help.textContent = "Cannot calculate now: opti-GPU is not answering."; return; }
+      // A newer question was asked meanwhile: drop this answer
+      if (my !== seq) return;
+      // Draw the answer
+      drawPlanHelp(help, a);
+    }, 350);
+  };
+  // Update on every keystroke and after the pen locks or unlocks the field
+  inp.addEventListener("input", update); pen.addEventListener("click", () => setTimeout(update, 0));
+}
+// Draw the helper: free memory, one line per size with the memory left after it, and the remainder
+function drawPlanHelp(help, a) {
+  // A problem is shown as text
+  if (a.error) { help.textContent = a.error; return; }
+  // The plan of the typed sizes
+  const b = a.budget, rows = b.Plan || [];
+  // Start the box with the free memory the plan starts from
+  help.replaceChildren(el("div", "", "Free memory for workloads now: " + gib(b.FreeGiB) + ". Each size also keeps a 1 GiB margin."));
+  // Table: size, memory it takes, memory left afterwards, result
+  const t = el("table"); t.innerHTML = "<tr><th>Size</th><th>Takes (with margin)</th><th>Left after it</th><th>Result</th></tr>";
+  // One line per row of the plan
+  rows.forEach(r => {
+    // The label by kind
+    const label = r.Kind === "running" ? r.Name.split("/").pop().slice(0, 28) + " (running)" : r.Kind === "planned" ? gib(r.PlannedGiB) : "the rest (last slot)";
+    // The memory this row takes
+    const takes = r.Kind === "remainder" ? "all that is left" : gib(r.NeedGiB);
+    // The result and its colour
+    const ok = r.Kind === "running" || r.Fits, res = r.Kind === "running" ? "in use" : r.Fits ? (r.Kind === "remainder" ? "slot of " + gib(r.PlannedGiB) : "fits") : (r.Note || "does not fit");
+    // Add the line
+    const tr = el("tr"); [label, takes, r.Kind === "remainder" ? "\u2013" : gib(r.LeftGiB), res].forEach((v, i) => { const td = el("td", i === 3 ? (ok ? "good" : "bad") : "", v); tr.append(td); }); t.append(tr);
+  });
+  // Add the table and the one-line summary
+  help.append(t, el("div", "", "Result: " + b.ExtraPods + " extra slot" + (b.ExtraPods === 1 ? "" : "s") + " fit" + (b.ExtraPods === 1 ? "s" : "") + " in the memory. Nothing is saved until you click Save settings."));
 }
 
 // Make a tooltip icon for a setting key

@@ -111,6 +111,11 @@ func TestPlanSkipsWhatDoesNotFit(t *testing.T) {
 	in.Planned = []float64{50, 5}
 	// Run the calculation
 	res, _ := ComputeBudget(in)
+	// The skipped row points to the remainder slot
+	if !strings.Contains(res.Plan[0].Note, "last slot") {
+		// Report the missing hint
+		t.Fatalf("skipped row has no hint: %+v", res.Plan[0])
+	}
 	// The 50 does not fit, the 5 (+1) does, and the rest (14, minus its margin) is the remainder slot
 	if !close2(res.FreeGiB, 20) || res.ExtraPods != 2 || res.Plan[0].Fits || !res.Plan[1].Fits || !close2(res.RemainderGiB, 13) {
 		// Report the wrong values
@@ -333,5 +338,72 @@ func TestRunningPodsList(t *testing.T) {
 	if len(got) != 1 || got[0].Name != "a/x" || got[0].GiB != 10 {
 		// Report the wrong list
 		t.Fatalf("unexpected list: %+v", got)
+	}
+}
+
+// TestPlanEndpoint checks the read-only plan answer used by the helper in Settings
+func TestPlanEndpoint(t *testing.T) {
+	// A test server with a pretend cluster
+	_, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
+	// Ask for the plan of two typed sizes
+	code, out := call(h, "GET", "/api/plan?sizes=5,3", "127.0.0.1:8762", "", "")
+	// The answer must carry a budget with the plan and no error
+	bu, _ := out["budget"].(map[string]any)
+	// Check the answer
+	if code != 200 || out["error"] != "" || bu == nil || bu["Plan"] == nil {
+		// Report the wrong answer
+		t.Fatalf("plan answer wrong: %d %v", code, out)
+	}
+	// The rows must carry the memory left after each row
+	rows, _ := bu["Plan"].([]any)
+	// At least the running pod and the two sizes
+	if len(rows) < 3 {
+		// Report the short plan
+		t.Fatalf("plan too short: %v", rows)
+	}
+	// The first planned row after the running ones must show a left value
+	for _, r := range rows {
+		// Look at each row
+		m, _ := r.(map[string]any)
+		// A planned row that fits shows what is left after it
+		if m["Kind"] == "planned" && m["Fits"] == true && m["LeftGiB"] == nil {
+			// Report the missing field
+			t.Fatalf("row without LeftGiB: %v", m)
+		}
+	}
+	// Text instead of a number is answered with an error text, not a crash
+	if _, bad := call(h, "GET", "/api/plan?sizes=5,x", "127.0.0.1:8762", "", ""); bad["error"] == "" {
+		// Report the missing error
+		t.Fatalf("bad size not refused: %v", bad)
+	}
+	// Zero is refused as well
+	if _, bad := call(h, "GET", "/api/plan?sizes=0", "127.0.0.1:8762", "", ""); bad["error"] == "" {
+		// Report the missing error
+		t.Fatalf("zero not refused: %v", bad)
+	}
+	// An empty list is allowed: the default size applies
+	if _, ok := call(h, "GET", "/api/plan?sizes=", "127.0.0.1:8762", "", ""); ok["error"] != "" {
+		// Report the wrong refusal
+		t.Fatalf("empty list refused: %v", ok)
+	}
+	// The endpoint is read-only and local only: a foreign host is refused
+	if code, _ := call(h, "GET", "/api/plan?sizes=5", "evil.example:8762", "", ""); code != 403 {
+		// Report the open door
+		t.Fatalf("foreign host got code %d", code)
+	}
+}
+
+// TestPlanLeftGiB checks the memory left after each row (65.3 GiB free: 27+1 leaves 37.3, 8+1 leaves 28.3)
+func TestPlanLeftGiB(t *testing.T) {
+	// Two typed sizes
+	in := planInput()
+	// The sizes
+	in.Planned = []float64{27, 8}
+	// Run the calculation
+	res, _ := ComputeBudget(in)
+	// The two planned rows and the remainder
+	if len(res.Plan) != 3 || !close2(res.Plan[0].LeftGiB, 37.3) || !close2(res.Plan[1].LeftGiB, 28.3) || res.Plan[2].LeftGiB != 0 {
+		// Report the wrong values
+		t.Fatalf("unexpected left values: %+v", res.Plan)
 	}
 }

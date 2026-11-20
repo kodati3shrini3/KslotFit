@@ -40,6 +40,7 @@ type PlanRow struct {
 	NeedGiB     float64 // memory this row asks from the free memory now
 	Fits        bool    // true when the free memory covers it
 	Note        string  // short remark for the page
+	LeftGiB     float64 // free memory left after this row (what the helper in Settings shows while typing)
 }
 
 // BudgetInput holds every number the budget needs; all come from settings or live readings
@@ -234,6 +235,8 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 		}
 		// The headroom comes out of the free memory
 		rem -= row.NeedGiB
+		// Remember what is left after this row
+		row.LeftGiB = rem
 		// Keep the row
 		out.Plan = append(out.Plan, row)
 	}
@@ -251,7 +254,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 		// Show the first rows of the default plan
 		for k := 0; k < added && k < maxPlanRows; k++ {
 			// One default row
-			out.Plan = append(out.Plan, PlanRow{Kind: "planned", PlannedGiB: in.PerPodGiB, MarginGiB: planMarginGiB, NeedGiB: need, Fits: true, Note: "default size (perPodGiB)"})
+			out.Plan = append(out.Plan, PlanRow{Kind: "planned", PlannedGiB: in.PerPodGiB, MarginGiB: planMarginGiB, NeedGiB: need, Fits: true, Note: "default size (perPodGiB)", LeftGiB: rem - float64(k+1)*need})
 		}
 		// Nothing more to do without typed sizes: there is no remainder slot
 		return added
@@ -279,17 +282,19 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 			// Say why it is not counted
 			row.Note = "does not fit now"
 		}
+		// Remember what is left after this row
+		row.LeftGiB = rem
 		// Keep the row
 		out.Plan = append(out.Plan, row)
 	}
 	// The last slot is what is left, with its margin taken off
 	size := rem - planMarginGiB
 	// The row of the remainder
-	row := PlanRow{Kind: "remainder", MarginGiB: planMarginGiB, NeedGiB: math.Max(rem, 0)}
+	row := PlanRow{Kind: "remainder", MarginGiB: planMarginGiB, NeedGiB: math.Max(rem, 0), LeftGiB: math.Max(rem, 0)}
 	// It counts as a slot when it is big enough to be useful
 	if size >= minRemainderGiB {
 		// Show its size
-		row.PlannedGiB, row.Fits = size, true
+		row.PlannedGiB, row.Fits, row.LeftGiB = size, true, 0
 		// Remember the size for the page
 		out.RemainderGiB = size
 		// One more slot
@@ -300,6 +305,17 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 	}
 	// Keep the row
 	out.Plan = append(out.Plan, row)
+	// A box that did not fit is not lost: its memory is in the remainder slot, so say so
+	if out.RemainderGiB > 0 {
+		// Look at every row
+		for i := range out.Plan {
+			// Only planned rows that were skipped
+			if out.Plan[i].Kind == "planned" && !out.Plan[i].Fits {
+				// Point to the remainder slot
+				out.Plan[i].Note = "does not fit now; the last slot takes what is left"
+			}
+		}
+	}
 	// Hand back the number of extra slots
 	return added
 }
