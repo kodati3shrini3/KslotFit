@@ -4,7 +4,8 @@
 # Model-agnostic: it takes the first running model that KslotFit lists (or MODEL=name) and asks the model what it is called.
 # Needs: the window running, a running vLLM model, curl and python3 (and kubectl to find the model's address).
 # Environment: MODEL (namespace of the model), REQUESTS (default 8), CONCURRENCY (default 4), MAX_TOKENS (default 200),
-#              MODEL_URL (skip kubectl and use this address, e.g. http://10.43.0.5:80), KSLOTFIT_URL.
+#              MODEL_URL (skip kubectl and use this address, e.g. http://10.43.0.5:80), KSLOTFIT_URL,
+#              MODEL_API_KEY (only when the model asks for a key and answers 401: sent as a Bearer key, never printed).
 # Exit code: 0 all passed, 1 a check failed, 2 could not run (window or model missing, or --go not given).
 set -u
 # Folder of this script
@@ -63,8 +64,20 @@ else
   # The address
   BASE="http://$IP:$PORT"
 fi
+# Optional login for a model that asks for an API key (vLLM --api-key): the header goes into a private file in the work folder, so the key does not show in the process list or on the screen
+AUTH=()
+if [ -n "${MODEL_API_KEY:-}" ]; then
+  # Write the header file that only this user can read (the work folder is removed when the script ends)
+  printf 'Authorization: Bearer %s\n' "$MODEL_API_KEY" > "$WORK/auth.hdr"; chmod 600 "$WORK/auth.hdr"
+  # curl reads its extra header from that file
+  AUTH=(-H "@$WORK/auth.hdr")
+fi
 # Ask the model what it is called (the name is needed in every request)
-CODE=$(curl -s -o "$WORK/models.json" -w '%{http_code}' --max-time 30 "$BASE/v1/models" 2>/dev/null || true)
+CODE=$(curl -s -o "$WORK/models.json" -w '%{http_code}' --max-time 30 ${AUTH[@]+"${AUTH[@]}"} "$BASE/v1/models" 2>/dev/null || true)
+# A 401 means the model wants a key: say how to give it, instead of only failing
+if [ "$CODE" = "401" ] || [ "$CODE" = "403" ]; then
+  echo "  The model asks for an API key (HTTP $CODE). Give it with: read -rs MODEL_API_KEY; export MODEL_API_KEY   (then run this script again)"
+fi
 # Must be answered
 expect_code "model lists itself at $BASE/v1/models" "$CODE" 200
 # The served name of the first model
@@ -116,7 +129,7 @@ SAMPLER=$!
 T0=$(date +%s)
 # Send all requests, CONCURRENCY at a time; each prints "status seconds"
 seq 1 "$REQUESTS" | xargs -P "$CONCURRENCY" -I{} curl -s -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 300 \
-  -H 'Content-Type: application/json' --data-binary @"$WORK/payload.json" "$BASE/v1/chat/completions" > "$WORK/results.txt"
+  ${AUTH[@]+"${AUTH[@]}"} -H 'Content-Type: application/json' --data-binary @"$WORK/payload.json" "$BASE/v1/chat/completions" > "$WORK/results.txt"
 # Elapsed seconds
 ELAPSED=$(( $(date +%s) - T0 ))
 # One more second of watching after the last answer, then stop the watcher
