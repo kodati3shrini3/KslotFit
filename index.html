@@ -847,7 +847,7 @@ function drawPlan(a) {
   // One table line per row
   rows.forEach(r => {
     // The slot number is its place in the size order (largest first, the rest included); a workload that no slot holds is "extra"
-    const slot = r.Slot > 0 ? "Slot " + r.Slot + (r.Rest ? " (the rest)" : "") : "extra";
+    const slot = r.Slice > 0 ? "Slot " + r.Slice + (r.Rest ? " (the rest)" : "") : "extra";
     // The name by kind
     const who = r.Kind === "running" ? r.Name + " (running)" : r.Kind === "planned" ? "planned workload" : "the rest (remainder)";
     // Planned size and measured memory, with dashes when not known
@@ -874,7 +874,7 @@ function drawPlanNotes(a) {
   // One line per model
   ms.forEach(m => {
     // The slots (by number) whose size holds the model, free or not
-    const holds = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB >= m.needGiB - 1e-9 && r.Slot > 0), line = el("div", "msg");
+    const holds = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB >= m.needGiB - 1e-9 && r.Slice > 0), line = el("div", "msg");
     // Fits no slot: say how big a slot must be
     if (!holds.length) {
       // The biggest free slot, when there is one
@@ -883,7 +883,7 @@ function drawPlanNotes(a) {
       box.append(line); return;
     }
     // Fits several slots: say so, and what happens when it runs
-    const names = holds.map(r => "Slot " + r.Slot + (r.Kind === "remainder" ? " (the rest)" : ""));
+    const names = holds.map(r => "Slot " + r.Slice + (r.Kind === "remainder" ? " (the rest)" : ""));
     if (holds.length > 1 && info.some(si => si.fits.includes(m))) {
       line.className = "msg"; line.textContent = m.name + " (" + n1(m.needGiB) + " GiB) fits " + names.join(" and ") + ". Loading it takes whichever slot is free; once it runs, the plan counts it in the smallest of your typed slots that holds it.";
       box.append(line);
@@ -925,7 +925,7 @@ function slotInfo(a) {
     const fits = r.Kind === "running" || !isSlot ? [] : ms.filter(m => m.state === "stopped" && m.needGiB > 0 && m.needGiB <= r.PlannedGiB + 1e-9);
     // Does any stopped model fit this size at all? (also true for a slot that does not fit the free memory now, so that its text can say the real reason)
     const anyFit = r.Kind === "running" ? true : ms.some(m => m.state === "stopped" && m.needGiB > 0 && m.needGiB <= r.PlannedGiB + 1e-9);
-    out.push({ row: r, model, fits, best: [], box: r.PlannedGiB, no: r.Slot, isSlot, anyFit });
+    out.push({ row: r, model, fits, best: [], box: r.PlannedGiB, no: r.Slice, isSlot, anyFit });
   });
   // For every stopped model the closest free box is the smallest one that holds it (the first of equal boxes)
   ms.filter(m => m.state === "stopped" && m.needGiB > 0).forEach(m => {
@@ -1046,7 +1046,7 @@ async function openStopDialog(mode) {
     cb.onchange = () => { $("sall").checked = [...list.querySelectorAll("input")].every(x => x.checked); stopUi(); };
     const note = el("small", "", " checking requests\u2026"); note.style.color = "var(--muted)"; note.dataset.name = m.name;
     // The slot the model holds, from the live plan (the same name as in the cards and the table)
-    const pr = ((last && last.budget && last.budget.Plan) || []).find(r => r.Kind === "running" && String(r.Name).split("/")[0] === m.name && r.Slot > 0), where = pr ? "Slot " + pr.Slot + (pr.Rest ? " (the rest)" : "") + ": " : "";
+    const pr = ((last && last.budget && last.budget.Plan) || []).find(r => r.Kind === "running" && String(r.Name).split("/")[0] === m.name && r.Slice > 0), where = pr ? "Slot " + pr.Slice + (pr.Rest ? " (the rest)" : "") + ": " : "";
     row.append(cb, " " + where + m.name + " (" + m.state + ", needs " + n1(m.needGiB) + " GiB)", note); list.append(row);
   });
   stopUi(); $("sdlg").showModal();
@@ -1334,7 +1334,7 @@ function drawPlanHelp(help, a) {
   // One line per slot
   rows.forEach(r => {
     // The name: its number, and who holds it when it runs
-    const num = r.Slot > 0 ? "Slot " + r.Slot : "Extra", name = r.Kind === "running" ? num + (r.Rest ? " (the rest)" : "") + ": " + r.Name.split("/")[0].slice(0, 24) : r.Kind === "remainder" ? num + ": the rest" : num;
+    const num = r.Slice > 0 ? "Slot " + r.Slice : "Extra", name = r.Kind === "running" ? num + (r.Rest ? " (the rest)" : "") + ": " + r.Name.split("/")[0].slice(0, 24) : r.Kind === "remainder" ? num + ": the rest" : num;
     // The size: the typed size, or what a workload that no slot holds measures
     const size = r.Kind === "remainder" ? (r.Fits ? gib(r.PlannedGiB) : "\u2013") : gib(r.PlannedGiB > 0 ? r.PlannedGiB : r.MeasuredGiB);
     // What it takes from the room
