@@ -1,8 +1,8 @@
-// Step G-3.4 (updated in G-3.6b): optiGPU report mode (dry-run)
+// Step G-3.4 (updated in G-3.6b): kslotfit report mode (dry-run)
 // Simple description: prints the current GPU situation, the proposed number of
 // slots, the reasoning, the risks and the exact commands. It changes nothing.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -316,8 +316,8 @@ func printReport(w io.Writer, cfg Config, st State, target int, targetGiven bool
 	// Print the standing risks from the NVIDIA documentation
 	for _, s := range []string{
 		"a change restarts the device plugin; use a maintenance window", // official recommendation
-		"no memory or fault isolation between slices",                   // official limitation
-		"more slices do not give more compute",                          // official limitation
+		"no memory or fault isolation between slots",                    // official limitation
+		"more slots do not give more compute",                           // official limitation
 	} {
 		// One line per risk
 		fmt.Fprintln(w, symbolWarn+" "+s)

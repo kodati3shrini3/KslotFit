@@ -1,5 +1,5 @@
-// Step G-3.3 (updated in G-3.6b): unit tests for the optiGPU read-state parsers
-// Simple description: proves with sample text that optiGPU reads kubectl,
+// Step G-3.3 (updated in G-3.6b): unit tests for the kslotfit read-state parsers
+// Simple description: proves with sample text that kslotfit reads kubectl,
 // nvidia-smi and /proc output correctly, without touching a live system.
 
 // Package main is the same package as the code under test
@@ -55,7 +55,7 @@ func TestParseReplicas(t *testing.T) {
 		// Report the wrong result
 		t.Fatalf("unexpected: %d %v", n, err)
 	}
-	// Two replicas lines must be refused because optiGPU never guesses
+	// Two replicas lines must be refused because kslotfit never guesses
 	if _, err := parseReplicas(sampleSlicing + "        replicas: 4\n"); err == nil {
 		// Report the missing refusal
 		t.Fatal("two replicas lines should be refused")

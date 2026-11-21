@@ -1,8 +1,8 @@
-// Step G-3.3 (updated in G-3.6b): optiGPU settings
+// Step G-3.3 (updated in G-3.6b): kslotfit settings
 // Simple description: every value the tool uses is a setting with a safe default.
 // Settings live in one JSON file; a missing file means "use the defaults".
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -16,7 +16,7 @@ import (
 	"strings"       // strings checks the model selector
 )
 
-// Config holds all optiGPU settings
+// Config holds all kslotfit settings
 type Config struct {
 	ReserveGiB            float64   `json:"reserveGiB"`            // memory kept free for the system and CPU-side services
 	SlotCeiling           int       `json:"slotCeiling"`           // highest number of slots the user allows; 0 means automatic (calculated from the machine)
@@ -25,7 +25,7 @@ type Config struct {
 	PerPodGiB             float64   `json:"perPodGiB"`             // default size of a planned workload when no sizes are typed
 	PlannedGiB            []float64 `json:"plannedGiB"`            // sizes in GiB of the workloads you plan to run, in order (empty: perPodGiB for each)
 	HeldBackGiB           float64   `json:"heldBackGiB"`           // memory held back for stopped but expected models
-	MinPoolGiB            float64   `json:"minPoolGiB"`            // smallest memory pool on which optiGPU may be used
+	MinPoolGiB            float64   `json:"minPoolGiB"`            // smallest memory pool on which kslotfit may be used
 	GreenPercent          float64   `json:"greenPercent"`          // a split may fill memory only up to this share of the pool
 	RedPercent            float64   `json:"redPercent"`            // from this share of the pool on the machine is in the red zone
 	VerifyLabel           bool      `json:"verifyLabel"`           // after a change note in the log when the node's replicas label lags (never fails the change)
@@ -60,8 +60,8 @@ type fileConfig struct {
 	SpareSlots *int `json:"spareSlots"` // removed setting (2026-11-20): old files may still contain it
 }
 
-// defaultConfigPath is where optiGPU looks for its settings file
-const defaultConfigPath = "/etc/optiGPU/optiGPU.json"
+// defaultConfigPath is where kslotfit looks for its settings file
+const defaultConfigPath = "/etc/kslotfit/kslotfit.json"
 
 // defaultConfig returns the safe defaults agreed in the design
 func defaultConfig() Config {
@@ -93,8 +93,8 @@ func defaultConfig() Config {
 		CommandTimeoutSeconds: 30,                                                                                // one call may take 30 seconds
 		RolloutTimeoutSeconds: 300,                                                                               // restart may take 5 minutes
 		RefreshSeconds:        5,                                                                                 // GUI refresh every 5 seconds
-		BackupDir:             "/var/backups/optiGPU",                                                            // root-only backup folder
-		LogFile:               "/var/log/optiGPU/optiGPU.log",                                                    // log file location
+		BackupDir:             "/var/backups/kslotfit",                                                           // root-only backup folder
+		LogFile:               "/var/log/kslotfit/kslotfit.log",                                                  // log file location
 		KubectlPath:           "kubectl",                                                                         // kubectl from the PATH
 		NvidiaSmiPath:         "nvidia-smi",                                                                      // nvidia-smi from the PATH
 		VllmSelector:          "app.kubernetes.io/part-of=vllm-stack,app.kubernetes.io/component=serving-engine", // labels the Helm chart puts on each model
@@ -226,7 +226,7 @@ func friendlySettingsError(err error) string {
 		// Cut the name out of the message
 		name := strings.TrimPrefix(err.Error(), "json: unknown field ")
 		// Explain it
-		return "unknown setting " + name + ": the window sent a name that opti-GPU does not have. This is a fault of the window, not of your values"
+		return "unknown setting " + name + ": the window sent a name that KslotFit does not have. This is a fault of the window, not of your values"
 	}
 	// The reader found a value of the wrong kind
 	var te *json.UnmarshalTypeError

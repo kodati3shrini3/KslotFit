@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<!-- Step G-3.6 (updated in G-3.6d): opti-GPU window (one page, plain HTML and JavaScript, no framework) -->
+<!-- Step G-3.6 (updated in G-3.6d): KslotFit window (one page, plain HTML and JavaScript, no framework) -->
 <!-- Simple description: shows GPU slots and memory, lets you change settings, and applies a change only after a typed word -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>opti-GPU</title>
+<title>KslotFit: GPU slots for K3s pods</title>
+<link rel="icon" type="image/png" href="/assets/favicon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 /* Colours and fonts used on the whole page */
@@ -26,6 +27,10 @@ body { margin:0; font:1rem/1.45 system-ui, sans-serif; background:var(--bg); col
 /* Top bar with name and status */
 header { display:flex; gap:12px; align-items:center; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
 header h1 { font-size:1.2rem; margin:0; }
+/* The logo in the top bar: its height follows the text size (M or L) */
+header h1.brand { display:flex; align-items:center; gap:10px; }
+header h1.brand img { height:2.3rem; width:auto; display:block; }
+header h1.brand .sub { font-size:0.8rem; font-weight:400; color:var(--muted); }
 header > button { margin-left:10px; }
 /* Small status labels */
 .badge { font-size:0.8rem; padding:2px 8px; border-radius:10px; border:1px solid var(--line); color:var(--muted); }
@@ -55,7 +60,7 @@ section h2:first-child { margin-top:0; }
 .cardbox i.step { position:absolute; top:6px; right:8px; font-style:normal; font-size:0.667rem; font-weight:700; color:var(--muted); border:1px solid var(--line); border-radius:50%; width:1.2rem; height:1.2rem; line-height:1.1rem; text-align:center; }
 /* Settings used for the figure: red, one per line */
 .cardbox code.set { display:block; margin-top:4px; color:var(--red); font-size:0.7rem; font-family:ui-monospace,monospace; }
-/* Gauges: one box per GPU figure and per slice */
+/* Gauges: one box per GPU figure and per slot */
 .gauges { display:flex; flex-wrap:wrap; gap:10px; }
 .gauge { border:1px solid var(--line); border-radius:6px; padding:8px 10px; text-align:center; width:12.7rem; }
 .gauge svg { width:10.67rem; height:auto; }
@@ -72,7 +77,7 @@ section h2:first-child { margin-top:0; }
 .chip.cpu { background:var(--cpu-d); }
 .gauge h3 { font-size:0.867rem; margin:0 0 2px; font-weight:600; min-height:1.5rem; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
 .gauge h3.chiponly .chip { margin-left:0; }
-/* One box per slice: its name on top, then its gauges side by side on the same line in every slice */
+/* One box per slot: its name on top, then its gauges side by side on the same line in every slot */
 body.monitor .k8s { display:none; }
 .monitoronly { display:none; }
 body.monitor .monitoronly { display:block; }
@@ -204,22 +209,25 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
 
 <!-- Top bar: name, version and whether changes are possible -->
 <header>
-  <h1>opti-GPU</h1>
+  <!-- The product logo with its one-line subtitle (the h1 keeps the name for screen readers) -->
+  <h1 class="brand"><img src="/assets/kslotfit-logo.png" alt="KslotFit"><span class="sub">GPU slots for K3s pods</span></h1>
   <span class="badge" id="ver"></span>
   <span class="badge hastip" id="mode" tabindex="0"><span id="modetext"></span><span class="tip" id="modetip"></span></span>
   <span class="badge" id="inst"></span>
   <!-- Text size switch: M (medium) or L (large, 24 percent larger) -->
   <div class="sizes" title="Text size"><button type="button" id="sizeM" class="on">M</button><button type="button" id="sizeL">L</button></div>
-  <!-- Closes the opti-GPU window program (no model or slot is touched) -->
-  <button class="closebtn" id="quitbtn" type="button" title="Close opti-GPU: leave the models running, or unload some first. Restart with the desktop icon or: sudo optiGPU gui">Close opti-GPU</button>
-  <!-- Opens the install dialog again; shown only while opti-GPU is not installed -->
+  <!-- Opens the About box: what the program does and does not do, version, maker -->
+  <button class="plain" id="aboutbtn" type="button">About</button>
+  <!-- Closes the KslotFit window program (no model or slot is touched) -->
+  <button class="closebtn" id="quitbtn" type="button" title="Close KslotFit: leave the models running, or unload some first. Restart with the desktop icon or: sudo kslotfit gui">Close KslotFit</button>
+  <!-- Opens the install dialog again; shown only while KslotFit is not installed -->
   <button class="plain" id="reinst" type="button" hidden>Show install dialog</button>
 </header>
 
 <!-- Tab buttons -->
 <nav>
-  <button data-tab="perf" class="on">Performance<span class="tip"><b>What:</b> the live picture of the GPU: compute, memory, every slice, the slot budget and the workloads. It only shows; it changes nothing.<br><b>Colour code:</b> <span class="chip mem">MEMORY</span> blue arc, <span class="chip cpu">COMPUTE</span> purple arc. The thin outer ring shows the limits (green, amber, red); the number turns amber or red when the limit is passed.<br><b>Words:</b> workload = what you run; pod = how K3s runs it (one pod per workload).</span></button>
-  <button data-tab="settings">Settings<span class="tip"><b>What:</b> the limits opti-GPU follows: memory reserve, slot ceiling, green and red zones, names of the cluster parts.<br><b>How:</b> fields are locked; click the red pen to edit one. Saving lists every change with its impact and asks for the word <b>change</b>.</span></button>
+  <button data-tab="perf" class="on">Performance<span class="tip"><b>What:</b> the live picture of the GPU: compute, memory, every slot, the slot budget and the workloads. It only shows; it changes nothing.<br><b>Colour code:</b> <span class="chip mem">MEMORY</span> blue arc, <span class="chip cpu">COMPUTE</span> purple arc. The thin outer ring shows the limits (green, amber, red); the number turns amber or red when the limit is passed.<br><b>Words:</b> workload = what you run; pod = how K3s runs it (one pod per workload).</span></button>
+  <button data-tab="settings">Settings<span class="tip"><b>What:</b> the limits KslotFit follows: memory reserve, slot ceiling, green and red zones, names of the cluster parts.<br><b>How:</b> fields are locked; click the red pen to edit one. Saving lists every change with its impact and asks for the word <b>change</b>.</span></button>
   <button data-tab="apply">Apply<span class="tip"><b>What:</b> the guarded steps to change the number of GPU slots, or to undo the last change.<br><b>Safety:</b> it checks load, memory and disk space, takes a backup first, and rolls back by itself if the check after the change fails. Needs sudo and a typed word.</span></button>
 </nav>
 
@@ -230,10 +238,10 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
     <h2>GPU (one compute gauge and one memory gauge per GPU)</h2>
     <div class="gauges" id="gpugauges"></div>
     <div class="k8s">
-    <h2>Slices (per used slot: GPU compute and memory held)</h2>
+    <h2>Slots (per used slot: GPU compute and memory held)</h2>
     <div class="gauges" id="slicegauges"></div>
     <h2>Slots and budget</h2>
-    <div style="color:var(--muted);font-size:0.8rem;margin:-4px 0 8px">Read from 1 to 6: from where you are now to what opti-GPU recommends. <span style="color:var(--red)">Red = the settings behind that figure.</span></div>
+    <div style="color:var(--muted);font-size:0.8rem;margin:-4px 0 8px">Read from 1 to 6: from where you are now to what KslotFit recommends. <span style="color:var(--red)">Red = the settings behind that figure.</span></div>
     <div class="cards" id="cards"></div>
     <!-- Collapsible section: click the title line (twistie) to fold or unfold the calculation -->
     <details id="calcbox" open>
@@ -243,8 +251,8 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
     <div id="verdict" class="msg"></div>
     <!-- The slot plan: what each slot is planned for, with the margin -->
     <details id="planbox" open>
-      <summary id="plansum">Slice plan (live): what each workload gets, with a margin</summary>
-      <table id="plan"><thead><tr><th>Slice</th><th>Workload</th><th>Planned size</th><th>Measured now</th><th>Memory kept for it</th><th>Result</th><th>Installed models that fit this slice</th><th>Action</th></tr></thead><tbody id="planrows"></tbody></table>
+      <summary id="plansum">Slot plan (live): what each workload gets, with a margin</summary>
+      <table id="plan"><thead><tr><th>Slot</th><th>Workload</th><th>Planned size</th><th>Measured now</th><th>Memory kept for it</th><th>Result</th><th>Installed models that fit this slot</th><th>Action</th></tr></thead><tbody id="planrows"></tbody></table>
       <div id="plannotes" style="margin-top:8px"></div>
       <div style="margin-top:8px"><button id="fillplan" type="button">Fill sizes from running workloads</button> <span id="planmsg" style="color:var(--muted);font-size:0.8rem"></span></div>
     </details>
@@ -287,9 +295,9 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
     <!-- Step 1: read the risks -->
     <h2>Step 1 of 5 &middot; Read the risks</h2>
     <div class="msg warn">A change restarts the NVIDIA device plugin. Use a maintenance window.</div>
-    <div class="msg warn">There is no memory or fault isolation between slices.</div>
-    <div class="msg warn">More slices do not give more compute.</div>
-    <div class="msg info">opti-GPU saves a backup first and rolls back by itself when a check fails.</div>
+    <div class="msg warn">There is no memory or fault isolation between slots.</div>
+    <div class="msg warn">More slots do not give more compute.</div>
+    <div class="msg info">KslotFit saves a backup first and rolls back by itself when a check fails.</div>
     <!-- Step 2: cut the load first (or accept the loss on purpose) -->
     <h2>Step 2 of 5 &middot; Cut the load on the GPU <span class="stepbadge" id="st2"></span></h2>
     <div id="loadstatus"></div>
@@ -327,7 +335,7 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
 
 <!-- Install dialog: prerequisites, machine check, typed word, OK and Cancel -->
 <dialog id="dlg">
-  <h2>Install opti-GPU - please read everything first</h2>
+  <h2>Install KslotFit - please read everything first</h2>
   <div id="notices"></div>
   <h2 id="checkshead">Machine check</h2>
   <div id="checks"></div>
@@ -348,7 +356,7 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
 <!-- Load / Unload dialog: the model, the checks, the typed word -->
 <dialog id="mdlg">
   <h2 id="mtitle"></h2>
-  <label id="mpickrow" class="row" style="grid-template-columns:230px 1fr" hidden><span>Model to load into this slice</span><select id="mpick"></select></label>
+  <label id="mpickrow" class="row" style="grid-template-columns:230px 1fr" hidden><span>Model to load into this slot</span><select id="mpick"></select></label>
   <div id="minfo"></div>
   <div id="mchecks"></div>
   <div id="mwhat" class="msg info"></div>
@@ -362,8 +370,8 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
   <h2 id="stitle">Stop vLLM</h2>
   <!-- Close mode: leave the models running, or unload some and close -->
   <div id="srad" hidden style="margin:0 0 8px">
-    <label style="display:block;margin:4px 0"><input type="radio" name="smode" value="leave" checked> <span id="sleavetxt"><b>Leave the vLLMs running</b> and close only opti-GPU</span></label>
-    <label id="sunloadrow" style="display:block;margin:4px 0"><input type="radio" name="smode" value="unload" id="smodeunload"> <b>Unload vLLMs</b> (choose below), then close opti-GPU</label>
+    <label style="display:block;margin:4px 0"><input type="radio" name="smode" value="leave" checked> <span id="sleavetxt"><b>Leave the vLLMs running</b> and close only KslotFit</span></label>
+    <label id="sunloadrow" style="display:block;margin:4px 0"><input type="radio" name="smode" value="unload" id="smodeunload"> <b>Unload vLLMs</b> (choose below), then close KslotFit</label>
     <div id="snomodel" class="msg info" hidden style="margin:2px 0 0 22px">No vLLM is running now, so there is nothing to unload.</div>
   </div>
   <div id="sbody">
@@ -373,15 +381,33 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
     <label id="sclosebox" style="display:block;margin:8px 0"><input type="checkbox" id="sclose" checked> Close the window afterwards (only when every chosen model has stopped)</label>
     <label class="row" style="grid-template-columns:230px 1fr"><span>Type <b>unload</b> to continue</span><input type="text" id="sword" autocomplete="off" placeholder="type: unload"></label>
   </div>
-  <div id="srestart" class="msg info" hidden>To start opti-GPU again: use the desktop icon, or run <b>sudo optiGPU gui</b> in a terminal. Running models and the slots stay as they are unless you chose to unload them.</div>
+  <div id="srestart" class="msg info" hidden>To start KslotFit again: use the desktop icon, or run <b>sudo kslotfit gui</b> in a terminal. Running models and the slots stay as they are unless you chose to unload them.</div>
   <div id="smsg" class="msg"></div>
   <div class="buttons"><button class="plain" id="scancel" type="button">Cancel</button><button class="act" id="sok" type="button" disabled>OK</button></div>
 </dialog>
 
+<!-- About dialog: the product, what it does and does not do, and who made it -->
+<dialog id="aboutdlg">
+  <div style="text-align:center">
+    <img src="/assets/kslotfit-logo.png" alt="KslotFit" style="width:min(340px,80%);height:auto">
+    <div style="color:var(--muted);margin:2px 0 4px">GPU slots for K3s pods</div>
+    <div class="badge" id="aboutver" style="display:inline-block"></div>
+  </div>
+  <h2>What it does</h2>
+  <div class="msg info">KslotFit sets how many GPU time-slicing slots the NVIDIA GPU offers to K3s pods, worked out from the real memory. It checks the impact first, saves a backup and rolls back by itself when a check fails.</div>
+  <h2>What it does not do</h2>
+  <div class="msg warn">The size of a slot is a plan: it is not a memory limit, and nothing stops a pod from using more.<br>There is no memory or fault isolation between slots, and more slots do not give more compute.<br>It manages K3s pods only.</div>
+  <div style="text-align:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
+    <div style="color:var(--muted);font-size:0.8rem;margin-bottom:6px">Made by</div>
+    <img src="/assets/termgate-logo.png" alt="termGate Consulting" style="width:min(220px,60%);height:auto">
+  </div>
+  <div class="buttons"><button class="act" id="aboutclose" type="button">Close</button></div>
+</dialog>
+
 <script>
-// The secret that proves a request comes from this page (filled in by opti-GPU when the page is served)
+// The secret that proves a request comes from this page (filled in by KslotFit when the page is served)
 const TOKEN = "{{TOKEN}}";
-// The last picture received from opti-GPU
+// The last picture received from KslotFit
 let last = null;
 // True once the settings form was built, so typing is not overwritten by the refresh
 let formBuilt = false;
@@ -399,32 +425,32 @@ let dialogOffered = false;
 // Tooltip and change-dialog texts: what the setting is, what changes when it is changed, a simple example
 const TIPS = {
   reserveGiB: ["Memory that must always stay free for the system itself.", "Higher: fewer slots fit. Lower: more slots fit but the machine can run short of memory.", "Pool 121.7 GiB, reserve 20: at most 101.7 GiB can ever be used by workloads."],
-  slotCeiling: ["Your own cap on the number of slots. 0 = automatic: opti-GPU calculates the ceiling from the free memory (never above hardMaxSlots).", "Above 0: opti-GPU never proposes more than this. 0: it follows what memory allows.", "Cap 2: even if 4 workloads fit, the proposal is 2. Cap 0: the proposal is 4."],
-  hardMaxSlots: ["Upper limit for the calculated ceiling (more slices do not give more compute).", "Lower: the ceiling is capped sooner. Higher: it can grow with free memory.", "Memory for 9 slots, hard max 6: the ceiling is 6."],
-  plannedGiB: ["Planned size of each workload in GiB, separated by commas (small, medium, large). The last slot is always the rest of the free memory. Empty = every workload uses perPodGiB.", "Each workload also keeps a margin (setting marginGiB). Sizes are saved largest first. The last slice is always the rest of the free memory: calculated, never typed, never an extra one. Running workloads take the smallest size that holds them; the others are tried in that order.", "27, 8: one 27 GiB model, one 8 GiB model, and the remainder as a third slot."],
-  marginGiB: ["Safety space in GiB kept free around every planned workload (and taken off the rest), so that memory is never pushed to its limit.", "Higher: more safety, less room for the rest and for new workloads. Lower: more room, less space if a model grows. 0 to 4.", "0.5: a 20 GiB slice reserves 20.5 GiB; with 2 it would reserve 22."],
+  slotCeiling: ["Your own cap on the number of slots. 0 = automatic: KslotFit calculates the ceiling from the free memory (never above hardMaxSlots).", "Above 0: KslotFit never proposes more than this. 0: it follows what memory allows.", "Cap 2: even if 4 workloads fit, the proposal is 2. Cap 0: the proposal is 4."],
+  hardMaxSlots: ["Upper limit for the calculated ceiling (more slots do not give more compute).", "Lower: the ceiling is capped sooner. Higher: it can grow with free memory.", "Memory for 9 slots, hard max 6: the ceiling is 6."],
+  plannedGiB: ["Planned size of each workload in GiB, separated by commas (small, medium, large). The last slot is always the rest of the free memory. Empty = every workload uses perPodGiB.", "Each workload also keeps a margin (setting marginGiB). Sizes are saved largest first. The last slot is always the rest of the free memory: calculated, never typed, never an extra one. Running workloads take the smallest size that holds them; the others are tried in that order.", "27, 8: one 27 GiB model, one 8 GiB model, and the remainder as a third slot."],
+  marginGiB: ["Safety space in GiB kept free around every planned workload (and taken off the rest), so that memory is never pushed to its limit.", "Higher: more safety, less room for the rest and for new workloads. Lower: more room, less space if a model grows. 0 to 4.", "0.5: a 20 GiB slot reserves 20.5 GiB; with 2 it would reserve 22."],
   perPodGiB: ["Planned memory for each new GPU workload when plannedGiB is empty (the margin, marginGiB, is added to each).", "Higher: fewer extra workloads fit. Lower: more fit. Ignored while plannedGiB holds sizes.", "A workload needs 7 GiB (+1 margin), 32 GiB free: 4 extra workloads fit; at 15 GiB only 2."],
   heldBackGiB: ["Memory kept free for models that are stopped now but will start again.", "Higher: fewer slots proposed today, no surprise when the model returns.", "A 23 GiB model is stopped but will return: set 23."],
-  minPoolGiB: ["Smallest memory pool on which opti-GPU may be installed and used.", "Higher: small machines are refused. Lower: small machines are allowed.", "Minimum 32 and the machine has 24: preflight fails."],
+  minPoolGiB: ["Smallest memory pool on which KslotFit may be installed and used.", "Higher: small machines are refused. Lower: small machines are allowed.", "Minimum 32 and the machine has 24: preflight fails."],
   greenPercent: ["A split may fill memory only up to this share of the pool (the green zone).", "Lower: safer, fewer slots. Higher: more slots, less headroom.", "Pool 100 GiB, green 70: workloads may use up to 70 GiB in total."],
   redPercent: ["From this share of the pool the machine is in the red zone (warnings).", "Lower: warnings come earlier. Higher: warnings come later.", "Red 80 on 100 GiB: 80 GiB in use shows red."],
   requireRollbackProof: ["A real change is refused until one rollback rehearsal has passed on this machine.", "On: the first change must be a rehearsal (change, check, restore, check). Off: real changes are allowed without that proof.", "On, nothing proven yet: the first Apply is a rehearsal and ends at the old slot number; after it passes, real changes work."],
   verifyLabel: ["After a change, write a note to the log when the node's replicas label still shows the old number.", "On or off, the change itself is never failed because of the label: gpu-feature-discovery refreshes it later, not the device plugin.", "Node offers 3 slots but the label says 2: the log notes it and the change still succeeds."],
   settleSeconds: ["Wait after the device plugin restart before workloads are checked.", "Longer: slow workloads get time to settle. Shorter: faster, but may report false failures.", "20: workloads are checked 20 seconds after the restart."],
   memorySource: ["Where the memory figure comes from: auto, unified or gpu.", "A wrong choice gives wrong free-memory numbers and wrong slot counts.", "DGX Spark shares CPU and GPU memory: auto picks unified."],
-  namespace: ["Kubernetes namespace of the NVIDIA GPU Operator.", "A wrong name: opti-GPU cannot find the ConfigMap or the device plugin.", "Default gpu-operator."],
+  namespace: ["Kubernetes namespace of the NVIDIA GPU Operator.", "A wrong name: KslotFit cannot find the ConfigMap or the device plugin.", "Default gpu-operator."],
   configMapName: ["Name of the time-slicing ConfigMap that holds the replica count.", "A wrong name: reading fails, and a change would not be possible.", "Default time-slicing-config."],
-  configMapKey: ["Data key inside the ConfigMap that contains the replicas line.", "A wrong key: opti-GPU finds no replicas line and refuses.", "Default any."],
+  configMapKey: ["Data key inside the ConfigMap that contains the replicas line.", "A wrong key: KslotFit finds no replicas line and refuses.", "Default any."],
   daemonSetName: ["Name of the device plugin DaemonSet that is restarted after a change.", "A wrong name: the restart fails and the change is rolled back.", "Default nvidia-device-plugin-daemonset."],
   resourceName: ["Kubernetes resource name of one GPU slot.", "A wrong name: slots in use are counted as zero.", "Default nvidia.com/gpu."],
   listenAddress: ["Address and port of this window.", "Used at the next start only. Keep 127.0.0.1 so only this machine can open it.", "127.0.0.1:8762 opens at that address in the browser on this machine."],
   commandTimeoutSeconds: ["Longest wait for one kubectl or nvidia-smi call.", "Shorter: a slow cluster looks broken. Longer: a hanging call blocks longer.", "30: a call that takes 31 seconds is stopped."],
   rolloutTimeoutSeconds: ["Longest wait for the device plugin restart to finish.", "Shorter: a slow restart counts as failed and rolls back. Longer: more patience.", "300: waits up to 5 minutes."],
   refreshSeconds: ["How often this window reads the machine again.", "Shorter: fresher numbers, more load. Longer: calmer. Used at the next start.", "5: numbers refresh every 5 seconds."],
-  backupDir: ["Root-only folder where ConfigMap backups are written before a change.", "A new folder starts a new backup history; rollback only finds backups there.", "/var/backups/optiGPU."],
-  logFile: ["File with the timestamped log of every change.", "A new path starts a new log; the old one stays where it is.", "/var/log/optiGPU/optiGPU.log."],
-  kubectlPath: ["The kubectl program opti-GPU calls.", "A wrong path: every cluster call fails.", "kubectl, or /usr/local/bin/kubectl."],
-  nvidiaSmiPath: ["The nvidia-smi program opti-GPU calls.", "A wrong path: no GPU memory or compute figures.", "nvidia-smi, or /usr/bin/nvidia-smi."]
+  backupDir: ["Root-only folder where ConfigMap backups are written before a change.", "A new folder starts a new backup history; rollback only finds backups there.", "/var/backups/kslotfit."],
+  logFile: ["File with the timestamped log of every change.", "A new path starts a new log; the old one stays where it is.", "/var/log/kslotfit/kslotfit.log."],
+  kubectlPath: ["The kubectl program KslotFit calls.", "A wrong path: every cluster call fails.", "kubectl, or /usr/local/bin/kubectl."],
+  nvidiaSmiPath: ["The nvidia-smi program KslotFit calls.", "A wrong path: no GPU memory or compute figures.", "nvidia-smi, or /usr/bin/nvidia-smi."]
 };
 TIPS.want = ["The number of GPU slots (replicas) you want after the change.", "Higher: more workloads can share the GPU, less memory headroom. Lower: fewer workloads fit. Never below the slots in use.", "2 now, 3 wanted: the device plugin restarts and offers 3 slots."];
 TIPS.rehearse = ["Apply the change, check it, then undo it on purpose to prove rollback works.", "On: the change is not kept, but the rollback is proven (two restarts). Off: the change stays.", "On with 3: slots go 2, 3, back to 2 and the log shows rollback worked."];
@@ -445,7 +471,7 @@ const HELP = {
   marginGiB: "Safety space kept free around every planned workload (GiB, 0 to 4)",
   perPodGiB: "Planned memory per workload when no sizes are typed (GiB)",
   heldBackGiB: "Memory held back for models that are stopped but will start again (GiB)",
-  minPoolGiB: "Smallest memory pool on which opti-GPU may be used (GiB)",
+  minPoolGiB: "Smallest memory pool on which KslotFit may be used (GiB)",
   greenPercent: "A split may fill memory only up to this share of the pool (%)",
   redPercent: "From this share of the pool on the machine is in the red zone (%)",
   requireRollbackProof: "Require a passed rollback rehearsal before a real change",
@@ -489,11 +515,11 @@ function advIcon(a) {
   // The steps that lead to the advice: 1 to 6 and 9 of the calculation table
   const rows = calcRows(a), pick = [0, 1, 2, 3, 4, 5, 8];
   // Heading, then two lines per step: name with formula, numbers with result
-  tip.innerHTML = "<b>How opti-GPU worked out its advice (live figures)</b><br>" + pick.map((i, n) => { const r = rows[i]; return "<br><b>" + (n + 1) + ". " + esc(r[0].replace(/^\d+\.\s*/, "")) + "</b>: " + esc(r[1]) + "<br>" + esc(r[2]) + " \u2192 <b>" + esc(r[3]) + "</b>"; }).join("");
+  tip.innerHTML = "<b>How KslotFit worked out its advice (live figures)</b><br>" + pick.map((i, n) => { const r = rows[i]; return "<br><b>" + (n + 1) + ". " + esc(r[0].replace(/^\d+\.\s*/, "")) + "</b>: " + esc(r[1]) + "<br>" + esc(r[2]) + " \u2192 <b>" + esc(r[3]) + "</b>"; }).join("");
   // Put the tooltip into the icon and return it
   icon.append(tip); return icon;
 }
-// The three boxes at the top of the Apply tab: NOW, what opti-GPU ADVISES and what APPLY WOULD do with your number, each in its own colour
+// The three boxes at the top of the Apply tab: NOW, what KslotFit ADVISES and what APPLY WOULD do with your number, each in its own colour
 function slotBoxes(a) {
   // Figures: slots now, in use, empty, proposed, what memory allows and your ceiling
   const cur = a.state.Replicas, used = a.state.SlotsInUse, empty = Math.max(0, cur - used), prop = a.budget.Proposed, fit = a.budget.FitTotal, ceil = a.config.slotCeiling > 0 ? a.config.slotCeiling : a.config.hardMaxSlots;
@@ -517,11 +543,11 @@ function slotBoxes(a) {
   // The row with three boxes
   const row = el("div", "slotboxes");
   // One box: label, big text, small text, colour
-  [["NOW", sl(cur), used + " in use, " + empty + " empty", "#5b6b86"], ["opti-GPU ADVISES", sl(prop), why, "#2f7f86"], ["APPLY WOULD (your number)", act, actSmall, "var(--amber)"]].forEach(([k, big, small, col]) => {
+  [["NOW", sl(cur), used + " in use, " + empty + " empty", "#5b6b86"], ["KslotFit ADVISES", sl(prop), why, "#2f7f86"], ["APPLY WOULD (your number)", act, actSmall, "var(--amber)"]].forEach(([k, big, small, col]) => {
     // The box takes its colour from one variable
     const b = el("div", "sbox"); b.style.setProperty("--c", col); const h = el("h4", "", k); b.append(h, el("b", "", big), el("small", "", small)); row.append(b);
     // The advice box gets an info icon: hover shows how the advice was calculated, with the live figures
-    if (k === "opti-GPU ADVISES") h.append(advIcon(a));
+    if (k === "KslotFit ADVISES") h.append(advIcon(a));
   });
   // Return the row
   return row;
@@ -539,10 +565,10 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 // Show a number with one decimal place
 const gib = n => (Math.round(n * 10) / 10).toFixed(1) + " GiB";
 
-// Ask opti-GPU a question (GET) or send a change (POST with the secret)
+// Ask KslotFit a question (GET) or send a change (POST with the secret)
 async function api(path, body) {
   // Build the request: a body means a change
-  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-OptiGPU-Token": TOKEN }, body: JSON.stringify(body) };
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-KslotFit-Token": TOKEN }, body: JSON.stringify(body) };
   // Send it and wait for the answer
   const r = await fetch(path, opt);
   // Return the answer as data
@@ -560,16 +586,16 @@ function setSize(size) {
   // Mark the chosen button
   $("sizeM").classList.toggle("on", size !== "L"); $("sizeL").classList.toggle("on", size === "L");
   // Remember the choice for the next visit
-  remember("optiGPU.size", size);
+  remember("kslotfit.size", size);
 }
 // The two size buttons
 $("sizeM").onclick = () => setSize("M"); $("sizeL").onclick = () => setSize("L");
 // Start with the remembered size (M when nothing is remembered)
-setSize(recall("optiGPU.size") === "L" ? "L" : "M");
+setSize(recall("kslotfit.size") === "L" ? "L" : "M");
 // Fold the calculation section the way it was left last time
-if (recall("optiGPU.calc") === "closed") $("calcbox").open = false;
+if (recall("kslotfit.calc") === "closed") $("calcbox").open = false;
 // Remember whether the calculation section is folded
-$("calcbox").ontoggle = () => remember("optiGPU.calc", $("calcbox").open ? "open" : "closed");
+$("calcbox").ontoggle = () => remember("kslotfit.calc", $("calcbox").open ? "open" : "closed");
 
 // Switch between the three tabs
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
@@ -626,7 +652,7 @@ function sparkline(values, red) {
   // Return the finished line
   return g;
 }
-// Draw the GPU gauges and the slice gauges
+// Draw the GPU gauges and the slot gauges
 function drawGauges(a) {
   // Take the parts of the picture
   const s = a.state, b = a.budget, c = a.config;
@@ -647,23 +673,23 @@ function drawGauges(a) {
   });
   // One memory gauge with the zone ring (this is the figure that decides the split)
   gg.append(gauge("Memory in use", b.UsedPercent, Math.round(b.UsedPercent) + " %", gib(b.UsedGiB) + " of " + gib(s.PoolGiB) + " (" + s.MemSource + ")", c.greenPercent, c.redPercent, "mem"));
-  // The notice right next to the memory gauge: how time-slicing shares the GPU and what opti-GPU is for
-  const note = el("div", "notice"); note.append(el("p", "", "opti-GPU is designed for managing Kubernetes (K3s) GPU workloads."), el("p", "", "Time-slicing gives an equal share of GPU time to all GPU processes across all pods. There is no fixed share per slot, and more slots do not give more compute.")); gg.append(note);
-  // Build the list of slices from the boxes, in box order, so that a box keeps its place and number whatever runs
+  // The notice right next to the memory gauge: how time-slicing shares the GPU and what KslotFit is for
+  const note = el("div", "notice"); note.append(el("p", "", "KslotFit is designed for managing Kubernetes (K3s) GPU workloads."), el("p", "", "Time-slicing gives an equal share of GPU time to all GPU processes across all pods. There is no fixed share per slot, and more slots do not give more compute.")); gg.append(note);
+  // Build the list of slots from the boxes, in box order, so that a box keeps its place and number whatever runs
   const sinfo = slotInfo(a), pods = (s.Pods || []).filter(p => p.Phase === "Running" || p.Phase === "Pending"), used = new Set();
   // One entry per box; a running box takes its pod
-  const slices = sinfo.map(x => { let p = null; if (x.row.Kind === "running") { p = pods.find(q => q.Namespace + "/" + q.Name === x.row.Name) || null; if (p) used.add(p); } return { si: x, p }; });
+  const slotList = sinfo.map(x => { let p = null; if (x.row.Kind === "running") { p = pods.find(q => q.Namespace + "/" + q.Name === x.row.Name) || null; if (p) used.add(p); } return { si: x, p }; });
   // Pods that no box holds (not a vLLM model, or not measured yet) still hold their slots
-  pods.filter(p => !used.has(p)).forEach(p => { for (let k = 0; k < p.Slots; k++) slices.push({ si: null, p }); });
-  // Without a plan the slices are plain free slots
-  while (slices.length < s.Replicas) slices.push({ si: null, p: null });
-  // Start the slice row empty
+  pods.filter(p => !used.has(p)).forEach(p => { for (let k = 0; k < p.Slots; k++) slotList.push({ si: null, p }); });
+  // Without a plan the slots are plain free slots
+  while (slotList.length < s.Replicas) slotList.push({ si: null, p: null });
+  // Start the slot row empty
   const sg = $("slicegauges"); sg.replaceChildren();
-  // One gauge group per slice
-  slices.forEach(({ si, p }, i) => {
-    // The gauges of this slice (a used slice shows compute and memory; a free one shows one grey gauge)
+  // One gauge group per slot
+  slotList.forEach(({ si, p }, i) => {
+    // The gauges of this slot (a used slot shows compute and memory; a free one shows one grey gauge)
     let inner;
-    // A slice with a pod: compute first, then the pod's memory as a share of the pool
+    // A slot with a pod: compute first, then the pod's memory as a share of the pool
     if (p) {
       // Compute gauge of this workload (its own share when it can be read, else the whole GPU); it carries the pod id so that it can be updated every second
       const cg = podComputeGauge(p, s, c); cg.dataset.cuid = p.UID;
@@ -674,10 +700,10 @@ function drawGauges(a) {
     }
     // A box that does not fit the free memory now
     else if (si && !si.isSlot) inner = [gauge("", null, "no room", "not enough free memory now", null, null)];
-    // A free slice
+    // A free slot
     else inner = [gauge("", null, "free", "available for a new workload", null, null)];
     // Put the gauges into one box named after its fixed number
-    const box = el("div", "gauge slicebox"); const sh = el("h3", "", si ? boxName(si) : "Slice \u2013"); sh.append(el("span", "act", "ACTIVE")); box.append(sh); if (p) box.dataset.suid = p.UID;
+    const box = el("div", "gauge slicebox"); const sh = el("h3", "", si ? boxName(si) : "Slot \u2013"); sh.append(el("span", "act", "ACTIVE")); box.append(sh); if (p) box.dataset.suid = p.UID;
     // The row of gauges; each keeps only its coloured top bar
     const row = el("div", "slicerow"); inner.forEach(x => { x.style.borderTop = "2px solid " + x.dataset.hue; row.append(x); }); box.append(row);
     // The foot of the box: who uses it (bold), memory held and box size, and the Load / Unload button
@@ -687,22 +713,22 @@ function drawGauges(a) {
       // Used: the model in bold; free: a quiet chip
       const who = si.model ? si.model.name : p ? p.Namespace : "", top = who ? el("div", "", "IN USE: " + who) : el("span", "chip", si.isSlot ? "free" : "does not fit now");
       if (who) top.style.cssText = "font-weight:700;color:#1f5a38;margin-bottom:3px"; else top.style.cssText = "margin:0 0 3px;padding:1px 9px;font-size:0.75rem;letter-spacing:0;background:#eef0f3;color:var(--muted)";
-      const small = el("div", "", p ? n1(p.MemGiB) + " GiB held, size " + n1(si.box) + " GiB" : "size " + n1(si.box) + " GiB" + (!si.isSlot ? (si.anyFit ? ": not enough free memory now" : ": no installed model fits") : si.best.length ? ": closest match for " + si.best[0].name : si.fits.length ? ": " + si.fits[0].name + " fits, slice is larger" : ": no installed model fits")); small.style.cssText = "font-size:0.8rem;color:var(--muted);margin-bottom:4px";
+      const small = el("div", "", p ? n1(p.MemGiB) + " GiB held, size " + n1(si.box) + " GiB" : "size " + n1(si.box) + " GiB" + (!si.isSlot ? (si.anyFit ? ": not enough free memory now" : ": no installed model fits") : si.best.length ? ": closest match for " + si.best[0].name : si.fits.length ? ": " + si.fits[0].name + " fits, slot is larger" : ": no installed model fits")); small.style.cssText = "font-size:0.8rem;color:var(--muted);margin-bottom:4px";
       foot.append(top, small); const bt = slotButton(a, si); if (bt) foot.append(bt); box.append(foot);
     }
     sg.append(box);
   });
-  // The notice right next to the slices (same look as the one next to the GPU gauges): what the compute gauge of a workload means
+  // The notice right next to the slots (same look as the one next to the GPU gauges): what the compute gauge of a workload means
   const sn = el("div", "notice plain"), p1 = el("p", ""), p2 = el("p", "", "It is a share per second, not the millisecond rotation of the time slice. If the shares cannot be read, the gauge shows the whole GPU instead.");
   // First paragraph: the word COMPUTE is the same badge as on the gauge, and the reading method is bold
   p1.append("Each workload's ", el("span", "chip cpu", "COMPUTE"), " gauge is its share of the GPU time in the last second (", el("b", "", "read with nvidia-smi pmon, updated every second"), "). A workload that is not computing shows \"idle\"."); sn.append(p1, p2); sg.append(sn);
-  // Mark the working slices at once (the second-by-second update does the same later)
+  // Mark the working slots at once (the second-by-second update does the same later)
   markActive();
 }
 
 // Latest share of GPU time per pod id; null while unknown or when it cannot be read
 let shares = null;
-// Build the compute gauge of one slice that holds a pod
+// Build the compute gauge of one slot that holds a pod
 function podComputeGauge(p, s, c) {
   // With a reading per workload: its share of the GPU time, or "idle" when it does not compute
   if (shares !== null) {
@@ -722,9 +748,9 @@ function podComputeGauge(p, s, c) {
   // Build the gauge
   return gauge("", util, util === null ? "n/a" : Math.round(util) + " %", note, c.greenPercent, c.redPercent, "cpu");
 }
-// Show the ACTIVE mark on every slice whose pod has a share above 0
+// Show the ACTIVE mark on every slot whose pod has a share above 0
 function markActive() {
-  // Look at every slice that holds a pod
+  // Look at every slot that holds a pod
   document.querySelectorAll("#slicegauges .slicebox[data-suid]").forEach(b => b.classList.toggle("on", shares !== null && (shares[b.dataset.suid] || 0) > 0));
 }
 // Replace the compute gauges with the newest shares (only these gauges are redrawn, so nothing else flickers)
@@ -773,7 +799,7 @@ function calcRows(a) {
     ["4. Free for new workloads", "smaller of Room A and Room B", "smaller of " + n1(b.RoomReserveGiB) + " and " + n1(b.RoomGreenGiB), gib(b.FreeGiB), "Both rules must hold at the same time, so the stricter one decides. Today that is Room " + (b.RoomGreenGiB <= b.RoomReserveGiB ? "B (green zone)" : "A (reserve)") + "."],
     ["5. Extra workloads", "fill the free memory with the planned sizes, each plus a " + n1(c.marginGiB) + " GiB margin", n1(Math.max(0, b.FreeGiB)) + " GiB; " + ((c.plannedGiB || []).length ? "sizes " + c.plannedGiB.join(", ") + " GiB, then the rest" : "default " + c.perPodGiB + " GiB each"), String(b.ExtraPods) + (b.RemainderGiB > 0 ? " (last slot: " + n1(b.RemainderGiB) + " GiB)" : ""), "Running workloads keep their growth room (planned \u2212 measured + margin) free first. See the slot plan below." + (b.FreeGiB < 0 ? " Free is below zero, so nothing fits." : "")],
     ["6. Slots that fit", "slots in use + extra workloads", s.SlotsInUse + " + " + b.ExtraPods, String(b.FitTotal), "Slots that are already used stay; the extra ones are what memory still allows."],
-    ["7. Suggested ceiling", "smaller of slots that fit and maximum", "smaller of " + b.FitTotal + " and " + c.hardMaxSlots, String(b.Suggested), "More slices do not give more compute, so the suggestion never goes above the maximum (" + c.hardMaxSlots + ") and never below the slots in use."],
+    ["7. Suggested ceiling", "smaller of slots that fit and maximum", "smaller of " + b.FitTotal + " and " + c.hardMaxSlots, String(b.Suggested), "More slots do not give more compute, so the suggestion never goes above the maximum (" + c.hardMaxSlots + ") and never below the slots in use."],
     ["8. Ceiling in use", "your cap, or automatic = the calculated ceiling", c.slotCeiling > 0 ? "your cap " + c.slotCeiling : "automatic: hard maximum " + c.hardMaxSlots, String(c.slotCeiling > 0 ? c.slotCeiling : c.hardMaxSlots), c.slotCeiling > 0 ? "You typed a cap, so the proposal never goes above it." : "No cap typed: the ceiling follows what memory allows, up to the hard maximum."],
     ["9. Proposed slots", "smaller of slots that fit and the ceiling in use", "smaller of " + b.FitTotal + " and " + (c.slotCeiling > 0 ? c.slotCeiling : c.hardMaxSlots), String(b.Proposed), "Apply changes nothing when this equals the current value (" + s.Replicas + ")."]
   ];
@@ -803,13 +829,13 @@ function drawPlan(a) {
   // Take the plan rows (empty when nothing is planned)
   const rows = a.budget.Plan || [], body = $("planrows"); body.replaceChildren();
   // The heading names the margin of the settings
-  $("plansum").textContent = "Slice plan (live): what each workload gets, with a " + n1(a.config.marginGiB) + " GiB margin";
+  $("plansum").textContent = "Slot plan (live): what each workload gets, with a " + n1(a.config.marginGiB) + " GiB margin";
   // Plain advice under the table
   drawPlanNotes(a);
   // One table line per row
   rows.forEach(r => {
-    // The slice number is its place in the size order (largest first, the rest included); a workload that no slice holds is "extra"
-    const slot = r.Slice > 0 ? "Slice " + r.Slice + (r.Rest ? " (the rest)" : "") : "extra";
+    // The slot number is its place in the size order (largest first, the rest included); a workload that no slot holds is "extra"
+    const slot = r.Slot > 0 ? "Slot " + r.Slot + (r.Rest ? " (the rest)" : "") : "extra";
     // The name by kind
     const who = r.Kind === "running" ? r.Name + " (running)" : r.Kind === "planned" ? "planned workload" : "the rest (remainder)";
     // Planned size and measured memory, with dashes when not known
@@ -827,27 +853,27 @@ function drawPlan(a) {
   // No rows at all: say why the table is empty
   if (!rows.length) { const tr = el("tr"); tr.append(el("td", "", "No workload fits and nothing is running.")); tr.firstChild.colSpan = 8; body.append(tr); }
 }
-// Two kinds of plain advice under the slice plan: a stopped model that fits no slice, and a stopped model that fits several slices
+// Two kinds of plain advice under the slot plan: a stopped model that fits no slot, and a stopped model that fits several slots
 function drawPlanNotes(a) {
   // Clear the box
   const box = $("plannotes"); box.replaceChildren();
-  // The stopped models with a known need, and the slices that are not held by a running workload
+  // The stopped models with a known need, and the slots that are not held by a running workload
   const ms = (a.models || []).filter(m => m.state === "stopped" && m.needGiB > 0), free = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB > 0), info = slotInfo(a);
   // One line per model
   ms.forEach(m => {
-    // The slices (by number) whose size holds the model, free or not
-    const holds = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB >= m.needGiB - 1e-9 && r.Slice > 0), line = el("div", "msg");
-    // Fits no slice: say how big a slice must be
+    // The slots (by number) whose size holds the model, free or not
+    const holds = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB >= m.needGiB - 1e-9 && r.Slot > 0), line = el("div", "msg");
+    // Fits no slot: say how big a slot must be
     if (!holds.length) {
-      // The biggest free slice, when there is one
+      // The biggest free slot, when there is one
       const big = free.reduce((x, r) => Math.max(x, r.PlannedGiB), 0);
-      line.className = "msg warn"; line.textContent = m.name + " needs " + n1(m.needGiB) + " GiB and fits no free slice" + (big > 0 ? " (the biggest is " + n1(big) + " GiB)" : "") + ". To load it, make one slice at least " + n1(m.needGiB) + " GiB in Settings.";
+      line.className = "msg warn"; line.textContent = m.name + " needs " + n1(m.needGiB) + " GiB and fits no free slot" + (big > 0 ? " (the biggest is " + n1(big) + " GiB)" : "") + ". To load it, make one slot at least " + n1(m.needGiB) + " GiB in Settings.";
       box.append(line); return;
     }
-    // Fits several slices: say so, and what happens when it runs
-    const names = holds.map(r => "Slice " + r.Slice + (r.Kind === "remainder" ? " (the rest)" : ""));
+    // Fits several slots: say so, and what happens when it runs
+    const names = holds.map(r => "Slot " + r.Slot + (r.Kind === "remainder" ? " (the rest)" : ""));
     if (holds.length > 1 && info.some(si => si.fits.includes(m))) {
-      line.className = "msg"; line.textContent = m.name + " (" + n1(m.needGiB) + " GiB) fits " + names.join(" and ") + ". Loading it takes whichever slot is free; once it runs, the plan counts it in the smallest of your typed slices that holds it.";
+      line.className = "msg"; line.textContent = m.name + " (" + n1(m.needGiB) + " GiB) fits " + names.join(" and ") + ". Loading it takes whichever slot is free; once it runs, the plan counts it in the smallest of your typed slots that holds it.";
       box.append(line);
     }
   });
@@ -872,7 +898,7 @@ function stateMark(a, m) {
 }
 function modelBtn(a, action, name) {
   const b = el("button", "plain " + (action === "load" ? "loadbtn fit" : "unloadbtn"), (action === "load" ? "Load vLLM " : "Unload vLLM ") + name); b.type = "button"; b.style.cssText = "padding:2px 8px;margin:1px 4px 1px 0;font-size:0.8rem";
-  b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the opti-GPU icon again and choose administrator") : "";
+  b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the KslotFit icon again and choose administrator") : "";
   b.onclick = () => openModelDialog(action, name); return b;
 }
 // The slots in size order (largest first, the rest included), each with its box size, its running model and the stopped models that fit its box
@@ -885,9 +911,9 @@ function slotInfo(a) {
     const ns = String(r.Name).split("/")[0], model = r.Kind === "running" ? ms.find(x => x.name === ns && x.state !== "stopped") || null : null;
     // A free row: the stopped models whose need fits the box
     const fits = r.Kind === "running" || !isSlot ? [] : ms.filter(m => m.state === "stopped" && m.needGiB > 0 && m.needGiB <= r.PlannedGiB + 1e-9);
-    // Does any stopped model fit this size at all? (also true for a slice that does not fit the free memory now, so that its text can say the real reason)
+    // Does any stopped model fit this size at all? (also true for a slot that does not fit the free memory now, so that its text can say the real reason)
     const anyFit = r.Kind === "running" ? true : ms.some(m => m.state === "stopped" && m.needGiB > 0 && m.needGiB <= r.PlannedGiB + 1e-9);
-    out.push({ row: r, model, fits, best: [], box: r.PlannedGiB, no: r.Slice, isSlot, anyFit });
+    out.push({ row: r, model, fits, best: [], box: r.PlannedGiB, no: r.Slot, isSlot, anyFit });
   });
   // For every stopped model the closest free box is the smallest one that holds it (the first of equal boxes)
   ms.filter(m => m.state === "stopped" && m.needGiB > 0).forEach(m => {
@@ -899,21 +925,21 @@ function slotInfo(a) {
 }
 // How a free box is marked: "best" (closest match for a model: subtle green fill), "fit" (only a larger match: green border) or "" (nothing fits)
 // The name of a box: its fixed number, "the rest" for the last one, "extra" for a workload that no box holds
-const boxName = si => si.no > 0 ? "Slice " + si.no + (si.row.Kind === "remainder" || si.row.Rest ? " (the rest)" : "") : "Extra";
+const boxName = si => si.no > 0 ? "Slot " + si.no + (si.row.Kind === "remainder" || si.row.Rest ? " (the rest)" : "") : "Extra";
 const boxKind = si => si.best.length ? "best" : si.fits.length ? "fit" : "";
 // The one button of a slot: Unload for a running model, Load for a free box with a fitting model (grey when nothing fits)
 function slotButton(a, si) {
   if (si.row.Kind === "running") { if (!si.model) return null; const u = modelBtn(a, "unload", si.model.name); u.textContent = "Unload vLLM"; const wrap = el("span"); wrap.append(u); const mk = stateMark(a, si.model); if (mk) wrap.append(mk); return wrap; }
   if (!si.fits.length) return null;
   const b = el("button", "plain loadbtn " + boxKind(si), "Load vLLM..."); b.type = "button"; b.style.cssText = "padding:2px 10px;font-size:0.8rem";
-  b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the opti-GPU icon again and choose administrator") : "";
+  b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the KslotFit icon again and choose administrator") : "";
   b.onclick = () => openModelDialog("load", si.fits[0].name, si.fits.map(m => m.name)); return b;
 }
 // The text of the "fits this box" column: the closest matches in bold, the larger-box matches in grey
 function fitText(si) {
   if (si.row.Kind === "running") return si.model ? "its own memory setting holds it" : "not a vLLM model";
-  if (!si.fits.length) return "none: no stopped model fits this slice";
-  const t = el("span"); si.fits.forEach((m, i) => { const best = si.best.includes(m), x = el(best ? "b" : "span", "", m.name + " needs " + n1(m.needGiB) + " GiB (" + m.setting.toFixed(2) + "): " + (best ? "closest match" : "fits, slice is larger")); if (!best) x.style.color = "var(--muted)"; t.append(i ? el("br") : "", x); });
+  if (!si.fits.length) return "none: no stopped model fits this slot";
+  const t = el("span"); si.fits.forEach((m, i) => { const best = si.best.includes(m), x = el(best ? "b" : "span", "", m.name + " needs " + n1(m.needGiB) + " GiB (" + m.setting.toFixed(2) + "): " + (best ? "closest match" : "fits, slot is larger")); if (!best) x.style.color = "var(--muted)"; t.append(i ? el("br") : "", x); });
   return t;
 }
 // The models card: one line per installed model, and the progress of the newest job
@@ -924,7 +950,7 @@ function drawModels(a) {
   else {
     // The Stop vLLM button: unload several models at once, optionally closing the window
     const on = a.models.filter(m => m.state !== "stopped").length, sb = el("button", "plain unloadbtn", "Stop vLLM..."); sb.type = "button"; sb.style.cssText = "margin:0 0 6px;padding:3px 12px";
-    sb.disabled = !modelsOpen(a) || !on; sb.title = !modelsOpen(a) ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the opti-GPU icon again and choose administrator") : !on ? "no model is running" : "Unload all models, or choose which ones, and close the window afterwards"; sb.onclick = () => openStopDialog("stop"); box.append(sb);
+    sb.disabled = !modelsOpen(a) || !on; sb.title = !modelsOpen(a) ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the KslotFit icon again and choose administrator") : !on ? "no model is running" : "Unload all models, or choose which ones, and close the window afterwards"; sb.onclick = () => openStopDialog("stop"); box.append(sb);
     const tb = el("table"); tb.innerHTML = "<tr><th>Model</th><th>State</th><th>Memory setting</th><th>Needs</th><th>Action</th></tr>";
     a.models.forEach(m => { const tr = el("tr"); [m.name, m.state, m.setting > 0 ? m.setting.toFixed(2) : "unknown", m.needGiB > 0 ? n1(m.needGiB) + " GiB" : "unknown"].forEach(v => tr.append(el("td", "", v))); const td = el("td"); td.append(m.state === "stopped" ? modelBtn(a, "load", m.name) : modelBtn(a, "unload", m.name)); const mk2 = stateMark(a, m); if (mk2) td.append(mk2); tr.append(td); tb.append(tr); });
     box.append(tb);
@@ -935,7 +961,7 @@ function drawModels(a) {
   const word = j.action === "load" ? "Loading" : "Unloading", last1 = j.lines.length ? j.lines[j.lines.length - 1] : "";
   jl.className = "msg " + (j.state === "running" ? "info" : j.state === "done" ? "pass" : "fail");
   const many = (j.models || []).length > 1, what = many ? j.models.length + " models" : j.model, close = j.closing ? " The window closes when all have stopped." : "";
-  if (j.state === "done" && j.closing) { jl.textContent = "Stopped " + what + " at " + j.ended + ". The window closes in a few seconds: you can close this browser tab. To start it again use the desktop icon, or run: sudo optiGPU gui"; jd.hidden = false; $("joblog").textContent = j.lines.join("\n"); return; }
+  if (j.state === "done" && j.closing) { jl.textContent = "Stopped " + what + " at " + j.ended + ". The window closes in a few seconds: you can close this browser tab. To start it again use the desktop icon, or run: sudo kslotfit gui"; jd.hidden = false; $("joblog").textContent = j.lines.join("\n"); return; }
   jl.textContent = j.state === "running" ? word + " " + (many ? j.model + " (" + what + " chosen)" : j.model) + " (since " + j.started + "): " + last1 + close : j.state === "done" ? (j.action === "load" ? "Loaded " : "Unloaded ") + what + " at " + j.ended : (j.action === "load" ? "Load" : "Unload") + " of " + what + " did not finish: see the log";
   jd.hidden = false; $("joblog").textContent = j.lines.join("\n");
 }
@@ -953,7 +979,7 @@ async function runModelChecks(first) {
   const action = mdAction, name = mdName, load = action === "load", word = load ? "load" : "unload"; mdAllowed = false;
   $("mtitle").textContent = (load ? "Load vLLM: " : "Unload vLLM: ") + name; $("minfo").replaceChildren(el("div", "msg info", "Checking...")); $("mchecks").replaceChildren(); $("mwhat").textContent = ""; $("mmsg").textContent = "";
   $("mwordlabel").innerHTML = "Type <b>" + word + "</b> to continue"; $("mword").value = ""; $("mword").placeholder = "type: " + word; $("mok").disabled = true; if (first) $("mdlg").showModal();
-  let r; try { r = await api("/api/model-check?action=" + action + "&name=" + encodeURIComponent(name)); } catch (e) { $("minfo").replaceChildren(el("div", "msg fail", "opti-GPU is not answering")); return; }
+  let r; try { r = await api("/api/model-check?action=" + action + "&name=" + encodeURIComponent(name)); } catch (e) { $("minfo").replaceChildren(el("div", "msg fail", "KslotFit is not answering")); return; }
   if (r.error) { $("minfo").replaceChildren(el("div", "msg fail", r.error)); return; }
   // The list of checks with a sign for each status
   const sign = { ok: "\u2714", warn: "\u26A0", fail: "\u2716", info: "\u2139" }, col = { ok: "#2f7a4d", warn: "#b7791f", fail: "#b03a35", info: "#5b6b86" };
@@ -968,11 +994,11 @@ $("mword").oninput = () => { $("mok").disabled = !(mdAllowed && $("mword").value
 $("mcancel").onclick = () => $("mdlg").close();
 $("mok").onclick = async () => {
   $("mok").disabled = true; let r;
-  try { r = await api("/api/model-" + mdAction, { word: $("mword").value, name: mdName }); } catch (e) { $("mmsg").className = "msg fail"; $("mmsg").textContent = "opti-GPU is not answering"; return; }
+  try { r = await api("/api/model-" + mdAction, { word: $("mword").value, name: mdName }); } catch (e) { $("mmsg").className = "msg fail"; $("mmsg").textContent = "KslotFit is not answering"; return; }
   if (r.error) { $("mmsg").className = "msg fail"; $("mmsg").textContent = r.error; return; }
   $("mdlg").close(); refresh();
 };
-// Stop vLLM / Close opti-GPU: one dialog. Mode "stop" unloads chosen models (and may close afterwards); mode "close" either leaves the models running or unloads chosen ones, then closes
+// Stop vLLM / Close KslotFit: one dialog. Mode "stop" unloads chosen models (and may close afterwards); mode "close" either leaves the models running or unloads chosen ones, then closes
 let stopModels = [], stopMode = "stop";
 // The page after the window program has closed itself
 let closedByUser = false;
@@ -986,9 +1012,9 @@ const stopUnloads = () => stopMode === "stop" || $("smodeunload").checked;
 function stopReady() { return !stopUnloads() || ($("sword").value === "unload" && !!document.querySelector("#slist input:checked")); }
 // Show what belongs to the chosen mode and option
 function stopUi() {
-  const close = stopMode === "close"; $("stitle").textContent = close ? "Close opti-GPU" : "Stop vLLM"; $("srad").hidden = !close;
+  const close = stopMode === "close"; $("stitle").textContent = close ? "Close KslotFit" : "Stop vLLM"; $("srad").hidden = !close;
   $("sbody").hidden = !stopUnloads(); $("sclosebox").hidden = close;
-  $("srestart").hidden = !(close || $("sclose").checked); $("sok").disabled = !stopReady(); $("sok").textContent = close ? ($("smodeunload").checked ? "Unload and close" : "Close opti-GPU") : "Stop vLLM";
+  $("srestart").hidden = !(close || $("sclose").checked); $("sok").disabled = !stopReady(); $("sok").textContent = close ? ($("smodeunload").checked ? "Unload and close" : "Close KslotFit") : "Stop vLLM";
 }
 // Open the dialog with one tick box per model that is on
 async function openStopDialog(mode) {
@@ -1001,14 +1027,14 @@ async function openStopDialog(mode) {
   // The unload option needs a running model
   // With a model running there are two options; without one there is a single option, because there is nothing to leave running or to unload
   const some = stopModels.length > 0; $("smodeunload").disabled = !some; $("sunloadrow").hidden = !some; $("snomodel").hidden = true;
-  $("sleavetxt").innerHTML = some ? "<b>Leave the vLLMs running</b> and close only opti-GPU" : "<b>Close opti-GPU</b> (no vLLM is running, nothing to unload)";
+  $("sleavetxt").innerHTML = some ? "<b>Leave the vLLMs running</b> and close only KslotFit" : "<b>Close KslotFit</b> (no vLLM is running, nothing to unload)";
   stopModels.forEach(m => {
     const row = el("label"); row.style.cssText = "display:block;margin:3px 0"; const cb = el("input"); cb.type = "checkbox"; cb.checked = true; cb.value = m.name;
     // One tick changes the select-all box and the OK button
     cb.onchange = () => { $("sall").checked = [...list.querySelectorAll("input")].every(x => x.checked); stopUi(); };
     const note = el("small", "", " checking requests\u2026"); note.style.color = "var(--muted)"; note.dataset.name = m.name;
-    // The slice the model holds, from the live plan (the same name as in the cards and the table)
-    const pr = ((last && last.budget && last.budget.Plan) || []).find(r => r.Kind === "running" && String(r.Name).split("/")[0] === m.name && r.Slice > 0), where = pr ? "Slice " + pr.Slice + (pr.Rest ? " (the rest)" : "") + ": " : "";
+    // The slot the model holds, from the live plan (the same name as in the cards and the table)
+    const pr = ((last && last.budget && last.budget.Plan) || []).find(r => r.Kind === "running" && String(r.Name).split("/")[0] === m.name && r.Slot > 0), where = pr ? "Slot " + pr.Slot + (pr.Rest ? " (the rest)" : "") + ": " : "";
     row.append(cb, " " + where + m.name + " (" + m.state + ", needs " + n1(m.needGiB) + " GiB)", note); list.append(row);
   });
   stopUi(); $("sdlg").showModal();
@@ -1029,13 +1055,13 @@ $("sok").onclick = async () => {
   $("sok").disabled = true; let r;
   // Close only: nothing in the cluster changes
   if (!stopUnloads()) {
-    try { r = await api("/api/quit", {}); } catch (e) { $("smsg").className = "msg fail"; $("smsg").textContent = "opti-GPU is not answering"; return; }
+    try { r = await api("/api/quit", {}); } catch (e) { $("smsg").className = "msg fail"; $("smsg").textContent = "KslotFit is not answering"; return; }
     if (r.error) { $("smsg").className = "msg fail"; $("smsg").textContent = r.error; $("sok").disabled = false; return; }
-    $("sdlg").close(); showClosed("opti-GPU is closed. Models and slots were not changed. You can close this browser tab. To start it again use the desktop icon, or run: sudo optiGPU gui"); return;
+    $("sdlg").close(); showClosed("KslotFit is closed. Models and slots were not changed. You can close this browser tab. To start it again use the desktop icon, or run: sudo kslotfit gui"); return;
   }
   // Unload the chosen models, and close afterwards when asked (always in close mode)
   const names = [...document.querySelectorAll("#slist input:checked")].map(x => x.value);
-  try { r = await api("/api/model-stop", { word: $("sword").value, names: names, close: stopMode === "close" || $("sclose").checked }); } catch (e) { $("smsg").className = "msg fail"; $("smsg").textContent = "opti-GPU is not answering"; return; }
+  try { r = await api("/api/model-stop", { word: $("sword").value, names: names, close: stopMode === "close" || $("sclose").checked }); } catch (e) { $("smsg").className = "msg fail"; $("smsg").textContent = "KslotFit is not answering"; return; }
   if (r.error) { $("smsg").className = "msg fail"; $("smsg").textContent = r.error; $("sok").disabled = false; return; }
   $("sdlg").close(); refresh();
 };
@@ -1077,12 +1103,12 @@ function drawPerf(a) {
     [b.ExtraPods, "more workloads fit" + ((c.plannedGiB || []).length ? " (plan " + c.plannedGiB.join(" + ") + " GiB + rest)" : " of " + c.perPodGiB + " GiB"), "Free memory filled with your planned sizes (each plus a " + n1(c.marginGiB) + " GiB margin); the last slot is the rest. Without sizes: free memory divided by perPodGiB + margin.", [(c.plannedGiB || []).length ? "plannedGiB = " + c.plannedGiB.join(", ") : "perPodGiB = " + c.perPodGiB]],
     // Story step 5: slots that memory allows (the maximum shows only when it caps the number)
     [b.Suggested, "slots memory allows" + (b.FitTotal > b.Suggested ? " (capped at " + c.hardMaxSlots + ")" : ""), "Slots in use plus the extra workloads that fit, never above the hard maximum.", ["hardMaxSlots = " + c.hardMaxSlots]],
-    // Story step 6: what opti-GPU would set; says why when your ceiling is the limit
-    [b.Proposed, "recommended slots" + (c.slotCeiling > 0 ? (b.Proposed < b.FitTotal ? " (memory allows " + b.FitTotal + ", your cap is " + c.slotCeiling + ")" : " (your cap is " + c.slotCeiling + ")") : " (automatic ceiling)"), "The number opti-GPU would set: what memory allows, but never above your cap (when you typed one).", ["slotCeiling = " + c.slotCeiling + (c.slotCeiling > 0 ? "" : " (automatic)")]]
+    // Story step 6: what KslotFit would set; says why when your ceiling is the limit
+    [b.Proposed, "recommended slots" + (c.slotCeiling > 0 ? (b.Proposed < b.FitTotal ? " (memory allows " + b.FitTotal + ", your cap is " + c.slotCeiling + ")" : " (your cap is " + c.slotCeiling + ")") : " (automatic ceiling)"), "The number KslotFit would set: what memory allows, but never above your cap (when you typed one).", ["slotCeiling = " + c.slotCeiling + (c.slotCeiling > 0 ? "" : " (automatic)")]]
   ].forEach(([n, t, tip, sets], k) => {
     // Build one card
     const d = el("div", "cardbox"); d.title = tip;
-    // The step number tells the order of the story: 1 where we are, 6 what opti-GPU recommends
+    // The step number tells the order of the story: 1 where we are, 6 what KslotFit recommends
     d.append(el("i", "step", String(k + 1)), el("b", "", String(n)), el("span", "", t));
     // The settings behind this figure, in red, one per line
     sets.forEach(x => d.append(el("code", "set", x)));
@@ -1208,7 +1234,7 @@ function attachPlanGrid(row, inp, pen) {
     if (inp.value !== written) { bx = inp.value.split(/[\s,;]+/).filter(x => x !== ""); written = inp.value; ver++; }
     // The boxes that hold a workload now (from the plan of the saved sizes): position to workload
     const used = {}; (a.budget.Plan || []).forEach(r => { if (r.Kind === "running" && r.Box > 0) used[r.Box] = String(r.Name).split("/")[0]; });
-    // The rest slice of the saved plan: its size is calculated from what is left
+    // The rest slot of the saved plan: its size is calculated from what is left
     const rest = (a.budget.Plan || []).find(r => r.Kind === "remainder" || r.Rest) || null, restText = !rest ? "too small to use" : rest.Kind === "running" ? n1(rest.PlannedGiB) + " GiB, in use by " + String(rest.Name).split("/")[0] : rest.Fits ? n1(rest.PlannedGiB) + " GiB" : "too small to use";
     // Draw again only when the structure changed (a new picture arrives every few seconds); the size of the rest only gets new text
     const now = [bx.length, ver, a.state.Replicas, inp.disabled, JSON.stringify(used)].join("|");
@@ -1219,7 +1245,7 @@ function attachPlanGrid(row, inp, pen) {
     if (!n) { const hint = el("div", "", "No splits typed: every workload uses perPodGiB. Add a split to plan sizes; the last split is always the rest of the free memory."); hint.style.cssText = "color:var(--muted);font-size:0.85rem;align-self:center;margin-right:10px"; grid.append(hint); }
     // One box per typed split
     for (let i = 1; i <= n; i++) {
-      const box = el("div", "pbox" + (used[i] ? " used" : "")), lab = el("b", "", "Slice " + i), f = el("input"); f.type = "number"; f.step = "any"; f.min = "0.1"; f.value = bx[i - 1];
+      const box = el("div", "pbox" + (used[i] ? " used" : "")), lab = el("b", "", "Slot " + i), f = el("input"); f.type = "number"; f.step = "any"; f.min = "0.1"; f.value = bx[i - 1];
       // A box is locked while its workload runs, and while the field itself is locked (pencil)
       f.disabled = inp.disabled || !!used[i]; f.dataset.box = i;
       box.append(lab, f);
@@ -1231,7 +1257,7 @@ function attachPlanGrid(row, inp, pen) {
     }
     // The last split is always the rest: calculated, not typed (shown as soon as one split is typed)
     if (n) {
-      const box = el("div", "pbox rest"), lab = el("b", "", "Slice " + (n + 1) + " (the rest)"); restSize = el("strong", "", restText);
+      const box = el("div", "pbox rest"), lab = el("b", "", "Slot " + (n + 1) + " (the rest)"); restSize = el("strong", "", restText);
       restNote = el("small", "", n + 1 > (a.state.Replicas || 0) ? "no slot yet (Apply adds slots)" : "what is left: calculated"); restNote.style.color = "var(--muted)"; box.append(lab, restSize, restNote); grid.append(box);
     }
     // Add a split before the rest, or remove the last typed one (not while it holds a running workload)
@@ -1267,7 +1293,7 @@ function attachPlanHelper(row, inp, pen) {
       // Text that is not a number above 0 cannot be planned
       if (sizes.some(x => !(x > 0))) { help.textContent = "Type sizes as numbers above 0, separated by commas (for example 27, 8)."; return; }
       // Ask the program for the plan of these sizes (nothing is saved)
-      let a; try { a = await api("/api/plan?layout=1&sizes=" + encodeURIComponent(sizes.join(","))); } catch (e) { help.textContent = "Cannot calculate now: opti-GPU is not answering."; return; }
+      let a; try { a = await api("/api/plan?layout=1&sizes=" + encodeURIComponent(sizes.join(","))); } catch (e) { help.textContent = "Cannot calculate now: KslotFit is not answering."; return; }
       // A newer question was asked meanwhile: drop this answer
       if (my !== seq) return;
       // Draw the answer
@@ -1286,32 +1312,32 @@ function drawPlanHelp(help, a) {
   // The room the layout is planned in: what is free plus what the running workloads hold
   const room = b.FreeGiB + rows.filter(r => r.Kind === "running").reduce((x, r) => x + r.MeasuredGiB, 0);
   // Two plain sentences on how to read the table
-  help.replaceChildren(el("div", "", "This is a what-if plan, not what is used now. Every slice reserves its size plus a " + n1(a.config.marginGiB) + " GiB margin, loaded or not, so you can see whether all slices can be full at the same time. Room left = what remains after reserving this slice and the ones above it. The last slice is the rest: whatever is left after all the others."));
-  // Table: slice, size, memory it takes, room left, result
-  const t = el("table"); t.innerHTML = "<tr><th>Slice</th><th>Size</th><th>Reserved (size + margin)</th><th>Room left after reserving</th><th>Result</th></tr>";
+  help.replaceChildren(el("div", "", "This is a what-if plan, not what is used now. Every slot reserves its size plus a " + n1(a.config.marginGiB) + " GiB margin, loaded or not, so you can see whether all slots can be full at the same time. Room left = what remains after reserving this slot and the ones above it. The last slot is the rest: whatever is left after all the others."));
+  // Table: slot, size, memory it takes, room left, result
+  const t = el("table"); t.innerHTML = "<tr><th>Slot</th><th>Size</th><th>Reserved (size + margin)</th><th>Room left after reserving</th><th>Result</th></tr>";
   // The first line is the room itself, so that the subtraction can be followed
   const r0 = el("tr"); ["Room at the start", "", "", gib(room), "free memory + what running models hold"].forEach((v, i) => r0.append(el("td", i === 3 ? "" : "", v))); t.append(r0);
   // The room before the current row, so that each line can show its own sum
   let before = room;
-  // One line per slice
+  // One line per slot
   rows.forEach(r => {
     // The name: its number, and who holds it when it runs
-    const num = r.Slice > 0 ? "Slice " + r.Slice : "Extra", name = r.Kind === "running" ? num + (r.Rest ? " (the rest)" : "") + ": " + r.Name.split("/")[0].slice(0, 24) : r.Kind === "remainder" ? num + ": the rest" : num;
-    // The size: the typed size, or what a workload that no slice holds measures
+    const num = r.Slot > 0 ? "Slot " + r.Slot : "Extra", name = r.Kind === "running" ? num + (r.Rest ? " (the rest)" : "") + ": " + r.Name.split("/")[0].slice(0, 24) : r.Kind === "remainder" ? num + ": the rest" : num;
+    // The size: the typed size, or what a workload that no slot holds measures
     const size = r.Kind === "remainder" ? (r.Fits ? gib(r.PlannedGiB) : "\u2013") : gib(r.PlannedGiB > 0 ? r.PlannedGiB : r.MeasuredGiB);
     // What it takes from the room
-    const takes = r.Kind === "remainder" ? "what is left after all the other slices" : r.Kind === "planned" && !r.Fits ? gib(r.NeedGiB) + " (not reserved)" : gib(r.NeedGiB);
+    const takes = r.Kind === "remainder" ? "what is left after all the other slots" : r.Kind === "planned" && !r.Fits ? gib(r.NeedGiB) + " (not reserved)" : gib(r.NeedGiB);
     // The room left after it: a minus becomes words
     const left = r.LeftGiB, over = left < -0.05;
     // The cell for the room left
     const leftTxt = r.Kind === "remainder" ? "\u2013" : r.Kind === "planned" && !r.Fits ? "unchanged" : over ? "short by " + gib(-left) : gib(left);
     // The result and its colour
     let res, cls;
-    if (r.Kind === "running") { res = over ? "in use; if it fills its slice the room is over-booked by " + gib(-left) : "in use (its full size stays reserved: the model can still grow)"; cls = over ? "bad" : "good"; }
-    else if (r.Kind === "remainder") { res = r.Fits ? "slice of " + gib(r.PlannedGiB) : "too small to use"; cls = r.Fits ? "good" : "bad"; }
+    if (r.Kind === "running") { res = over ? "in use; if it fills its slot the room is over-booked by " + gib(-left) : "in use (its full size stays reserved: the model can still grow)"; cls = over ? "bad" : "good"; }
+    else if (r.Kind === "remainder") { res = r.Fits ? "slot of " + gib(r.PlannedGiB) : "too small to use"; cls = r.Fits ? "good" : "bad"; }
     else if (r.Fits) { res = "fits: can be loaded"; cls = "good"; }
     else { res = "does not fit: needs " + gib(r.NeedGiB) + " but only " + gib(Math.max(0, left)) + " is left"; cls = "bad"; }
-    // The sum behind the room left: the room before, minus what this slice reserves (only for slices that reserve)
+    // The sum behind the room left: the room before, minus what this slot reserves (only for slots that reserve)
     const reserves = r.Kind === "running" || (r.Kind === "planned" && r.Fits), sum = reserves ? gib(before) + " \u2212 " + gib(r.NeedGiB) : r.Kind === "remainder" ? "" : "not reserved: " + gib(r.NeedGiB) + " is more than " + gib(Math.max(0, before));
     // The next line starts from what is left after this one
     if (reserves) before = left;
@@ -1319,7 +1345,7 @@ function drawPlanHelp(help, a) {
     const tr = el("tr"); [name, size, takes, leftTxt, res].forEach((v, i) => { const td = el("td", i === 4 ? cls : i === 3 && leftTxt.indexOf("short") === 0 ? "bad" : "", v); if (i === 3) { const sm = el("small", "", sum); sm.style.cssText = "display:block;color:var(--muted);font-weight:400"; td.append(sm); } tr.append(td); }); t.append(tr);
   });
   // Add the table and the one-line summary
-  help.append(t, el("div", "", "Result: " + b.ExtraPods + " extra slice" + (b.ExtraPods === 1 ? "" : "s") + " fit" + (b.ExtraPods === 1 ? "s" : "") + " in the room. Nothing is saved until you click Save settings."));
+  help.append(t, el("div", "", "Result: " + b.ExtraPods + " extra slot" + (b.ExtraPods === 1 ? "" : "s") + " fit" + (b.ExtraPods === 1 ? "s" : "") + " in the room. Nothing is saved until you click Save settings."));
 }
 
 // Make a tooltip icon for a setting key
@@ -1348,20 +1374,20 @@ function drawState(a) {
   $("modetext").textContent = a.monitor ? "monitor only: no Kubernetes" : a.root ? "administrator: changes possible" : "normal user: view only";
   // Tooltip: what this mode allows and, when read-only, the exact command to enable changes
   $("modetip").innerHTML = a.monitor
-    ? "<b>Monitor only.</b> Kubernetes is not reachable from this machine, so opti-GPU shows only what the GPU reports: compute, memory and the processes that use it. Slices, the slot budget and Apply need Kubernetes and are hidden. This page checks again by itself, so it switches to the full view once Kubernetes answers."
+    ? "<b>Monitor only.</b> Kubernetes is not reachable from this machine, so KslotFit shows only what the GPU reports: compute, memory and the processes that use it. Slots, the slot budget and Apply need Kubernetes and are hidden. This page checks again by itself, so it switches to the full view once Kubernetes answers."
     : a.root
     ? "<b>Administrator mode.</b> Install, Settings and Apply/Rollback are possible. Each change still asks for a typed word first."
-    : "<b>Read-only mode:</b> monitoring only. You can view the Performance tab, the calculation and the report, but not install, save settings, apply or roll back.<br><br><b>To enable changes:</b> open the opti-GPU icon again and choose the administrator option (it restarts the window). From a terminal: press Ctrl+C where opti-GPU runs, then start it with:<code>sudo optiGPU gui</code>Then reload this page. The badge changes to \"administrator: changes possible\".";
+    : "<b>Read-only mode:</b> monitoring only. You can view the Performance tab, the calculation and the report, but not install, save settings, apply or roll back.<br><br><b>To enable changes:</b> open the KslotFit icon again and choose the administrator option (it restarts the window). From a terminal: press Ctrl+C where KslotFit runs, then start it with:<code>sudo kslotfit gui</code>Then reload this page. The badge changes to \"administrator: changes possible\".";
   $("inst").textContent = a.installed ? "installed" : "not installed";
-  // Offer the install dialog again while opti-GPU is not installed
+  // Offer the install dialog again while KslotFit is not installed
   $("reinst").hidden = a.installed;
   // Explain the settings tab
-  $("setnote").textContent = "Settings file: " + a.configPath + (a.root ? "" : ". Saving needs the administrator mode: open the opti-GPU icon again and choose administrator.");
+  $("setnote").textContent = "Settings file: " + a.configPath + (a.root ? "" : ". Saving needs the administrator mode: open the KslotFit icon again and choose administrator.");
   // Saving needs root
   $("save").disabled = !a.root;
   // Explain the apply tab
   // Without root or install a short text; otherwise the three boxes
-  const an = $("applynote"); if (a.monitor) { an.className = "msg info"; an.textContent = "Monitor only: Kubernetes is not reachable, so nothing can be applied or undone here."; } else if (!a.root || !a.installed) { an.className = "msg info"; an.textContent = !a.root ? "View only: open the opti-GPU icon again and choose administrator to apply a change." : "Install opti-GPU first (button 'Show install dialog' at the top)."; } else { an.className = ""; an.replaceChildren(slotBoxes(a)); }
+  const an = $("applynote"); if (a.monitor) { an.className = "msg info"; an.textContent = "Monitor only: Kubernetes is not reachable, so nothing can be applied or undone here."; } else if (!a.root || !a.installed) { an.className = "msg info"; an.textContent = !a.root ? "View only: open the KslotFit icon again and choose administrator to apply a change." : "Install KslotFit first (button 'Show install dialog' at the top)."; } else { an.className = ""; an.replaceChildren(slotBoxes(a)); }
   // While the field is locked it follows the proposal on every refresh; once you unlock it with the red pen your own value stays
   if (!a.error && (!wantFilled || $("want").disabled)) { $("want").value = a.budget.Proposed; wantFilled = true; }
   // Show what memory allows next to the field
@@ -1371,7 +1397,7 @@ function drawState(a) {
   // Helper: bytes in a readable unit
   const sz = n => n < 0 ? "unknown" : n >= 1099511627776 ? (n / 1099511627776).toFixed(1) + " TiB" : n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GiB" : n >= 1048576 ? (n / 1048576).toFixed(0) + " MiB" : Math.max(1, Math.round(n / 1024)) + " KiB";
   // Line 1: the backup is automatic
-  ui.append(el("div", "msg info", "opti-GPU saves a backup by itself before every change. You do not have to do anything."));
+  ui.append(el("div", "msg info", "KslotFit saves a backup by itself before every change. You do not have to do anything."));
   // Line 2: where it is
   ui.append(el("div", "msg info", "Where: " + bi.dir + " (a folder that only root can read)."));
   // Line 3: what exists now
@@ -1380,7 +1406,7 @@ function drawState(a) {
   const free = bi.freeBytes, enough = free < 0 || free >= bi.minFreeBytes;
   ui.append(el("div", "msg " + (enough ? "pass" : "fail"), "Space: one backup is about " + (bi.newestBytes ? sz(bi.newestBytes) : "1 KiB") + ". Free on that disk: " + sz(free) + (enough ? " (enough)." : ". That is below the limit of " + sz(bi.minFreeBytes) + ", so a change is refused until space is freed.")));
   // Line 5: what Undo does
-  ui.append(el("div", "msg info", "What Undo does: it puts back the slot number from the newest backup (the number before your last change) and restarts the device plugin. It goes one step back. Older backups stay in the folder; opti-GPU never deletes them. Undo does not make a new backup of its own."));
+  ui.append(el("div", "msg info", "What Undo does: it puts back the slot number from the newest backup (the number before your last change) and restarts the device plugin. It goes one step back. Older backups stay in the folder; KslotFit never deletes them. Undo does not make a new backup of its own."));
   // Rollback status under Step 3: is the newest backup restorable, and is rollback proven on this machine
   const pr = a.proof || {}, pl = $("proofline"); pl.replaceChildren();
   // Rollback needs root to be read; say so without root
@@ -1488,14 +1514,14 @@ async function refresh() {
   // Closed from the page: nothing more to draw
   if (closedByUser) return;
   // Ask for the current picture
-  try { last = await api("/api/state"); } catch (e) { $("err").hidden = false; $("err").textContent = (last && last.job && last.job.closing) ? "opti-GPU has closed as you asked. You can close this browser tab. To start it again use the desktop icon, or run: sudo optiGPU gui" : "opti-GPU is not answering (was it stopped?)"; return; }
+  try { last = await api("/api/state"); } catch (e) { $("err").hidden = false; $("err").textContent = (last && last.job && last.job.closing) ? "KslotFit has closed as you asked. You can close this browser tab. To start it again use the desktop icon, or run: sudo kslotfit gui" : "KslotFit is not answering (was it stopped?)"; return; }
   // Draw the tabs
   drawPerf(last); drawState(last); drawModels(last); if (planGridRedraw) planGridRedraw(last);
   // Build the settings form the first time
   if (!formBuilt) buildForm(last);
   // Read and show the change history
   try { $("log").textContent = (await api("/api/log")).log; } catch (e) { }
-  // Offer the install dialog once when opti-GPU is not installed yet
+  // Offer the install dialog once when KslotFit is not installed yet
   if (!last.installed && !dialogOffered) { dialogOffered = true; openDialog(); }
 }
 
@@ -1510,7 +1536,7 @@ $("save").onclick = () => {
   // Read each input by its kind and note every difference
   let reordered = false;
   document.querySelectorAll("#setform input[data-key]").forEach(i => { const k = i.dataset.key; let v = valueOf(i);
-    // The sizes are saved largest first (Slice 1 = the biggest); note when that changes the typed order
+    // The sizes are saved largest first (Slot 1 = the biggest); note when that changes the typed order
     if (k === "plannedGiB") { const sorted = v.slice().sort((x, y) => y - x); reordered = !same(v, sorted); v = sorted; }
     body[k] = v; if (!same(v, baseline[k] === null && i.dataset.list ? [] : baseline[k])) rows.push([k, shown(baseline[k] || ""), shown(v)]); });
   // Nothing changed: say so and stop
@@ -1521,7 +1547,7 @@ $("save").onclick = () => {
   const tb = el("table"); tb.innerHTML = "<tr><th>Setting</th><th>Old</th><th>New</th><th>Impact</th></tr>";
   rows.forEach(r => { const tr = el("tr"); [r[0], String(r[1]), String(r[2]), (TIPS[r[0]] || [])[1] || ""].forEach(x => tr.append(el("td", "", x))); tb.append(tr); });
   // Show the table and ask for the word
-  $("chg").replaceChildren(el("div", "msg warn", "These settings are written to the settings file. Nothing in the cluster changes now." + (reordered ? " The sizes are saved largest first; the last slice is always the rest." : "")), tb);
+  $("chg").replaceChildren(el("div", "msg warn", "These settings are written to the settings file. Nothing in the cluster changes now." + (reordered ? " The sizes are saved largest first; the last slot is always the rest." : "")), tb);
   $("chgword").value = ""; $("chgword").dispatchEvent(new Event("input")); $("chgok").disabled = true; $("chgmsg").textContent = ""; $("chgdlg").showModal();
 };
 // OK works only after the exact word
@@ -1577,7 +1603,7 @@ async function openDialog() {
   // Fill the machine check with pass, fail or information symbols
   const c = $("checks"); c.replaceChildren(); info.checks.forEach(x => c.append(el("div", "msg " + (x.Info ? "info" : x.OK ? "pass" : "fail"), x.Name + ": " + x.Detail)));
   // Explain why installing is not possible, if so
-  const why = !info.pass ? "This machine does not meet the minimum requirements (see the red lines in the machine check). Installing is not possible." : !info.root ? "This window was opened as a normal user, so it can only show. To install: press Cancel, open the opti-GPU icon again and choose administrator (or in a terminal: sudo ./optiGPU gui)" : "";
+  const why = !info.pass ? "This machine does not meet the minimum requirements (see the red lines in the machine check). Installing is not possible." : !info.root ? "This window was opened as a normal user, so it can only show. To install: press Cancel, open the KslotFit icon again and choose administrator (or in a terminal: sudo ./kslotfit gui)" : "";
   // Show the reason as information (missing sudo) or as a failure (machine check)
   $("instmsg").className = "msg " + (!why ? "" : info.pass ? "info" : "fail"); $("instmsg").textContent = why || "Ready: type the word install, then press OK.";
   // The word can only be typed when installing is possible
@@ -1609,7 +1635,7 @@ $("ok").onclick = async () => {
   // Name the list, hide OK, turn Cancel into Close and clear the typed word
   $("checkshead").textContent = "Installed: what was set up"; $("ok").hidden = true; $("cancel").textContent = "Close"; $("instword").value = ""; $("instword").disabled = true;
   // Tell the user that it is finished
-  $("instmsg").className = "msg pass"; $("instmsg").textContent = "opti-GPU is installed. The cluster was not touched. Press Close.";
+  $("instmsg").className = "msg pass"; $("instmsg").textContent = "KslotFit is installed. The cluster was not touched. Press Close.";
   // Show the new state behind the dialog
   refresh();
 };
@@ -1617,6 +1643,9 @@ $("ok").onclick = async () => {
 // Start: draw once, then refresh in the rhythm from the settings
 // The header button opens the close dialog; the Models button opens the stop dialog
 $("quitbtn").onclick = () => openStopDialog("close");
+// The About box: shows the version from the header badge, closes with its button
+$("aboutbtn").onclick = () => { $("aboutver").textContent = $("ver").textContent; $("aboutdlg").showModal(); };
+$("aboutclose").onclick = () => $("aboutdlg").close();
 refresh().then(() => setInterval(refresh, 1000 * Math.max(2, (last && last.config.refreshSeconds) || 5)));
 // Second-by-second shares of GPU time per workload
 setInterval(pollShares, 1000);

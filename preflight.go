@@ -1,8 +1,8 @@
-// Step G-3.3 (updated in G-3.6b): optiGPU preflight
+// Step G-3.3 (updated in G-3.6b): kslotfit preflight
 // Simple description: a checklist before takeoff. It answers one question:
-// "can this machine use optiGPU safely?" It is read-only and changes nothing.
+// "can this machine use kslotfit safely?" It is read-only and changes nothing.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -133,7 +133,7 @@ func runPreflight(cfg Config, skipPort bool) []Check {
 	// Check 9: the GUI port must be free (not checked when the GUI itself is using it)
 	if skipPort {
 		// The running GUI holds the port, so there is nothing to check
-		info("GUI port", cfg.ListenAddress+" is in use by this opti-GPU window")
+		info("GUI port", cfg.ListenAddress+" is in use by this KslotFit window")
 	} else if free, suggestion := portFree(cfg.ListenAddress); free {
 		// The configured port can be used
 		add("GUI port", true, cfg.ListenAddress+" is free")

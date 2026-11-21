@@ -1,4 +1,4 @@
-// Step G-3.2 (rewritten in G-3.6b): unit tests for the optiGPU budget calculation
+// Step G-3.2 (rewritten in G-3.6b): unit tests for the kslotfit budget calculation
 // Simple description: proves the arithmetic with sample numbers before any live use.
 
 // Package main is the same package as the code under test

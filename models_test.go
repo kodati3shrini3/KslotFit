@@ -515,13 +515,13 @@ func TestBoxNumbersStayPut(t *testing.T) {
 		// Numbers rise by one and positions never go down
 		if busy.Plan[i].Slice != busy.Plan[i-1].Slice+1 || busy.Plan[i].Box < busy.Plan[i-1].Box {
 			// Report
-			t.Fatalf("rows not in slice order: %+v", busy.Plan)
+			t.Fatalf("rows not in slot order: %+v", busy.Plan)
 		}
 	}
 	// The rest comes last
 	if busy.Plan[len(busy.Plan)-1].Kind != "remainder" {
 		// Report
-		t.Fatalf("the rest is not the last slice: %+v", busy.Plan)
+		t.Fatalf("the rest is not the last slot: %+v", busy.Plan)
 	}
 }
 
@@ -690,7 +690,7 @@ func TestRestIsAlwaysLast(t *testing.T) {
 		// Compare each row
 		if r := res.Plan[i]; r.Kind != want.kind || r.Box != want.box || r.Slice != want.slice {
 			// Report
-			t.Fatalf("row %d is %s box %d slice %d, want %+v: %+v", i, r.Kind, r.Box, r.Slice, want, res.Plan)
+			t.Fatalf("row %d is %s box %d slot %d, want %+v: %+v", i, r.Kind, r.Box, r.Slice, want, res.Plan)
 		}
 	}
 	// A rest that is bigger than every typed size is still last
@@ -700,7 +700,7 @@ func TestRestIsAlwaysLast(t *testing.T) {
 	// The rest is Slice 3
 	if r := res.Plan[len(res.Plan)-1]; r.Kind != "remainder" || r.Slice != 3 || r.PlannedGiB <= 10 {
 		// Report
-		t.Fatalf("the big rest should be the last slice: %+v", res.Plan)
+		t.Fatalf("the big rest should be the last slot: %+v", res.Plan)
 	}
 	// The rest is exactly what is left: free memory minus the typed sizes and one margin each
 	if want := res.FreeGiB - (10 + 1) - (5 + 1) - 1; !close2(res.RemainderGiB, want) {
@@ -725,7 +725,7 @@ func TestDefaultPlanSlicesNumbered(t *testing.T) {
 		// Compare
 		if r.Slice != i+1 {
 			// Report
-			t.Fatalf("row %d has slice number %d: %+v", i, r.Slice, res.Plan)
+			t.Fatalf("row %d has slot number %d: %+v", i, r.Slice, res.Plan)
 		}
 	}
 }
@@ -1055,7 +1055,7 @@ func TestNoAuditNoChange(t *testing.T) {
 	// Handler
 	h := s.routes()
 	// A log that cannot be created (a folder inside a file)
-	s.cfg.LogFile = "/dev/null/x/optiGPU.log"
+	s.cfg.LogFile = "/dev/null/x/kslotfit.log"
 	// Stop is refused
 	if code, out := stopCall(h, `{"word":"unload","names":["m"],"close":false}`); code != 409 || !strings.Contains(out["error"].(string), "audit log") {
 		// Report
@@ -1117,7 +1117,7 @@ func TestRunningModelCanSitInTheRest(t *testing.T) {
 		// Check it
 		if r1.Kind != "planned" || !r1.Fits || r1.PlannedGiB != 39 || r1.Slice != 1 {
 			// Report
-			t.Fatalf("layout=%v: Slice 1 is not free: %+v", layout, res.Plan)
+			t.Fatalf("layout=%v: Slot 1 is not free: %+v", layout, res.Plan)
 		}
 		// No free remainder row is shown: the rest is in use
 		for _, r := range res.Plan {
@@ -1137,7 +1137,7 @@ func TestRunningModelCanSitInTheRest(t *testing.T) {
 	// Qwen is in Slice 1
 	if r := rowByBox(res, 1); r.Kind != "running" || r.Rest {
 		// Report
-		t.Fatalf("qwen is not in Slice 1: %+v", res.Plan)
+		t.Fatalf("qwen is not in Slot 1: %+v", res.Plan)
 	}
 	// The rest is free and last
 	if last := res.Plan[len(res.Plan)-1]; last.Kind != "remainder" || last.Slice != 2 {
@@ -1153,7 +1153,7 @@ func TestRunningModelCanSitInTheRest(t *testing.T) {
 	// Slice 1 is qwen and Slice 2 is gemma
 	if a, b := rowByBox(res, 1), rowByBox(res, 2); a.Kind != "running" || a.Name != "qwen/vllm" || b.Kind != "running" || b.Name != "gemma/vllm" || !b.Rest {
 		// Report
-		t.Fatalf("two models not placed in two slices: %+v", res.Plan)
+		t.Fatalf("two models not placed in two slots: %+v", res.Plan)
 	}
 }
 
@@ -1200,7 +1200,7 @@ func TestLoadingModelKeepsItsSlice(t *testing.T) {
 	// Slice 1 stays free
 	if r := rowByBox(res, 1); r.Kind != "planned" || r.Slice != 1 {
 		// Report
-		t.Fatalf("Slice 1 is not free: %+v", res.Plan)
+		t.Fatalf("Slot 1 is not free: %+v", res.Plan)
 	}
 }
 
@@ -1212,19 +1212,19 @@ func TestLoadDialogNamesTheSlice(t *testing.T) {
 		{Kind: "remainder", PlannedGiB: 27.2, Fits: true, Slice: 2},
 	}
 	// Gemma (21.9) takes the smaller slice: the rest, Slice 2
-	if r, ok := bestSlice(plan, 21.9); !ok || r.Slice != 2 || r.PlannedGiB != 27.2 || sliceLabel(r) != "Slice 2 (the rest)" {
+	if r, ok := bestSlice(plan, 21.9); !ok || r.Slice != 2 || r.PlannedGiB != 27.2 || sliceLabel(r) != "Slot 2 (the rest)" {
 		// Report
 		t.Fatalf("got %+v", r)
 	}
 	// Apertus (36.5) only fits Slice 1
-	if r, ok := bestSlice(plan, 36.5); !ok || r.Slice != 1 || sliceLabel(r) != "Slice 1" {
+	if r, ok := bestSlice(plan, 36.5); !ok || r.Slice != 1 || sliceLabel(r) != "Slot 1" {
 		// Report
 		t.Fatalf("got %+v", r)
 	}
 	// Nothing fits 50
 	if _, ok := bestSlice(plan, 50); ok {
 		// Report
-		t.Fatal("a slice was found for 50 GiB")
+		t.Fatal("a slot was found for 50 GiB")
 	}
 }
 
@@ -1257,7 +1257,7 @@ func TestReadyModelStaysInTheRest(t *testing.T) {
 	// Slice 1 stays free and fits a big model (apertus 36.5)
 	if r := rowByBox(res, 1); r.Kind != "planned" || !r.Fits || bestBox(res.Plan, 36.5) != 39 {
 		// Report
-		t.Fatalf("Slice 1 is not free for apertus: %+v", res.Plan)
+		t.Fatalf("Slot 1 is not free for apertus: %+v", res.Plan)
 	}
 }
 
@@ -1283,7 +1283,7 @@ func TestSlicesStayPutWhileModelsLoad(t *testing.T) {
 		{"gemma ready", 44.4, []RunningPod{withMem(gemma, 19.7, false)}, 0, true, false},
 		{"qwen just started", 44.4, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 0, true)}, 60.3, true, true},
 		{"qwen half loaded", 77.3, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 28.8, true)}, 60.3, true, true},
-		{"qwen passes its slice size by a little", 83.8, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 39.1, true)}, 60.3, true, true},
+		{"qwen passes its slot size by a little", 83.8, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 39.1, true)}, 60.3, true, true},
 		{"both ready", 84.9, []RunningPod{withMem(gemma, 19.7, false), withMem(qwen, 36.9, false)}, 0, true, true},
 	}
 	// Replay them
@@ -1335,19 +1335,19 @@ func TestSlicesStayPutWhileModelsLoad(t *testing.T) {
 		// Gemma is always Slice 2, the rest
 		if g == nil || g.Slice != 2 || !g.Rest {
 			// Report
-			t.Fatalf("%s: gemma is not in Slice 2 (the rest): %+v", f.name, res.Plan)
+			t.Fatalf("%s: gemma is not in Slot 2 (the rest): %+v", f.name, res.Plan)
 		}
 		// Qwen is always Slice 1 once it runs
 		if f.wantQwen && (q == nil || q.Slice != 1 || q.Rest) {
 			// Report
-			t.Fatalf("%s: qwen is not in Slice 1: %+v", f.name, res.Plan)
+			t.Fatalf("%s: qwen is not in Slot 1: %+v", f.name, res.Plan)
 		}
 		// No row is called extra: every row holds a slice
 		for _, r := range res.Plan {
 			// An unnumbered row would show as "Extra"
 			if r.Slice == 0 {
 				// Report
-				t.Fatalf("%s: a row has no slice: %+v", f.name, res.Plan)
+				t.Fatalf("%s: a row has no slot: %+v", f.name, res.Plan)
 			}
 		}
 	}
@@ -1432,7 +1432,7 @@ func TestSlotPinsLifeCycle(t *testing.T) {
 	}
 }
 
-// TestUnloadNamesTheSlice checks the line "Slice it frees" of the unload dialog
+// TestUnloadNamesTheSlice checks the line "Slot it frees" of the unload dialog
 func TestUnloadNamesTheSlice(t *testing.T) {
 	// A plan with gemma in the rest and qwen in Slice 1
 	plan := []PlanRow{
@@ -1440,17 +1440,17 @@ func TestUnloadNamesTheSlice(t *testing.T) {
 		{Kind: "running", Name: "gemma/gemma-pod", PlannedGiB: 23.6, Slice: 2, Box: 2, Rest: true},
 	}
 	// Gemma frees the rest
-	if got := sliceOf(plan, "gemma"); got != "Slice 2 (the rest), 23.6 GiB" {
+	if got := sliceOf(plan, "gemma"); got != "Slot 2 (the rest), 23.6 GiB" {
 		// Report
 		t.Fatalf("got %q", got)
 	}
 	// Qwen frees Slice 1
-	if got := sliceOf(plan, "qwen"); got != "Slice 1, 39.0 GiB" {
+	if got := sliceOf(plan, "qwen"); got != "Slot 1, 39.0 GiB" {
 		// Report
 		t.Fatalf("got %q", got)
 	}
 	// An unknown model
-	if got := sliceOf(plan, "apertus"); got != "not matched to a slice" {
+	if got := sliceOf(plan, "apertus"); got != "not matched to a slot" {
 		// Report
 		t.Fatalf("got %q", got)
 	}

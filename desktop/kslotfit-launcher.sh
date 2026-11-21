@@ -1,12 +1,12 @@
 #!/bin/bash
-# Step G-5.1 (updated in G-6.4 and G-9.1): launcher for the opti-GPU window (written by the opti-GPU install, which fills in the address, port and program path)
-# Simple description: asks how to open opti-GPU (administrator or normal user), starts the window that way and opens the page in the browser;
+# Step G-5.1 (updated in G-6.4 and G-9.1): launcher for the KslotFit window (written by the KslotFit install, which fills in the address, port and program path)
+# Simple description: asks how to open KslotFit (administrator or normal user), starts the window that way and opens the page in the browser;
 # when the window already runs, it also offers to only open the page
 URL="{{URL}}"                                              # address of the window (the listenAddress setting at install time)
-BIN="{{BIN}}"                                              # the installed opti-GPU program
+BIN="{{BIN}}"                                              # the installed KslotFit program
 RUNNING=0                                                  # 1 when a window already runs
 if ss -ltn 2>/dev/null | grep -q ":{{PORT}} "; then RUNNING=1; fi   # something listens on the window port: a window runs
-echo "opti-GPU"                                            # title
+echo "KslotFit"                                            # title
 if [ "$RUNNING" = 1 ]; then                                # a window already runs: three options
   echo "The window is already running. What do you want to do?"                                        # question
   echo "  1) Open the page as it is"                                                                   # option 1
@@ -37,10 +37,10 @@ if [ "$ACTION" = open ]; then                              # only open the page
 fi
 if [ "$RUNNING" = 1 ]; then                                # restart: stop the running window first
   echo "Stopping the running window (asks for your password)..."   # tell the user why a password may be asked
-  sudo pkill -x optiGPU; sleep 1                           # stop it (it may run as root, so sudo)
+  sudo pkill -x kslotfit; sleep 1                           # stop it (it may run as root, so sudo)
 fi
 if [ "$ACTION" = admin ]; then                             # administrator: ask for the password now, before anything else starts
-  sudo -v || { echo "Password not accepted: opti-GPU was not started."; sleep 3; exit 1; }   # stop here when the password is wrong or cancelled
+  sudo -v || { echo "Password not accepted: KslotFit was not started."; sleep 3; exit 1; }   # stop here when the password is wrong or cancelled
 fi
 ( for _ in $(seq 1 60); do                                 # wait up to 30 s until the window listens, then open the page
     ss -ltn 2>/dev/null | grep -q ":{{PORT}} " && break    # the window is ready

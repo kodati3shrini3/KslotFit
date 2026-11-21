@@ -1,4 +1,4 @@
-// Step G-3.4: unit tests for the optiGPU report
+// Step G-3.4: unit tests for the kslotfit report
 // Simple description: proves with a sample state that the report shows the
 // right proposal, refuses a wrong wanted value and warns about stopped models.
 

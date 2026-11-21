@@ -1,7 +1,6 @@
-# built program (rebuild with: go build -o optiGPU .)
-optiGPU
-optiGPU_arm64
-optigpu
+# built program (rebuild with: go build -o kslotfit .)
+kslotfit
+kslotfit_arm64
 # stray empty file that a mistyped command once created in the repo root
 /main
 # Go test and profiling output

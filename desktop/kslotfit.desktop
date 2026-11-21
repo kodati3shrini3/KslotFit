@@ -1,15 +1,15 @@
 [Desktop Entry]
-# Step G-5.2: desktop and menu entry of opti-GPU (written by the opti-GPU install, which fills in the launcher path)
+# Step G-5.2: desktop and menu entry of KslotFit (written by the KslotFit install, which fills in the launcher path)
 # Simple description: a click opens a terminal that runs the launcher (window as root) and the page in the browser
 Type=Application
 # The name shown under the icon
-Name=opti-GPU
+Name=KslotFit
 # The tooltip
 Comment=Set GPU time-slice slots from real memory
-# The launcher that the install placed next to the opti-GPU program
+# The launcher that the install placed next to the KslotFit program
 Exec={{LAUNCHER}}
-# The icon name: the file optiGpu.svg in the system icon folder
-Icon=optiGpu
+# The icon name: the file kslotfit.svg in the system icon folder
+Icon=kslotfit
 # Open in a terminal, because the window runs in the foreground and asks for the sudo password
 Terminal=true
 # Where the entry appears in the application menu

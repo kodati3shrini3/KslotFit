@@ -248,8 +248,8 @@ func TestDefaultsAreAutomatic(t *testing.T) {
 
 // TestOldSettingsFileWithSpareSlotsLoads checks that the removed spareSlots setting does not break an old file
 func TestOldSettingsFileWithSpareSlotsLoads(t *testing.T) {
-	// A file as an older opti-GPU wrote it: a ceiling of 3, perPodGiB 32 and the removed spareSlots
-	path := filepath.Join(t.TempDir(), "optiGPU.json")
+	// A file as an older KslotFit wrote it: a ceiling of 3, perPodGiB 32 and the removed spareSlots
+	path := filepath.Join(t.TempDir(), "kslotfit.json")
 	// Write it
 	if err := os.WriteFile(path, []byte(`{"slotCeiling":3,"perPodGiB":32,"spareSlots":1}`), 0o644); err != nil {
 		// Stop with the error
