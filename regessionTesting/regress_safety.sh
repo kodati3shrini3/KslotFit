@@ -4,7 +4,7 @@
 # (It never sends a correct typed word together with real values: the only "right word" requests name a model that does not exist.)
 # Protects: local-only access, page secret, typed words (apply, rollback, load, unload), plain "Not saved: ..." messages,
 # and that refused settings leave the saved settings and the slots exactly as they were.
-# Needs: the window running (sudo /usr/local/bin/optiGPU gui), curl and python3. Environment: OPTIGPU_URL.
+# Needs: the window running (sudo /usr/local/bin/kslotfit gui), curl and python3. Environment: KSLOTFIT_URL.
 # Exit code: 0 all passed, 1 a check failed, 2 the window is not running.
 set -u
 # Folder of this script
@@ -44,7 +44,7 @@ for PATHNAME in /api/settings /api/apply /api/rollback /api/model-load /api/mode
   # Must be "forbidden"
   expect_code "POST $PATHNAME with a wrong secret is refused" "$CODE" 403
   # With the right secret but the wrong method
-  CODE=$(http_req GET "$PATHNAME" "$WORK/o.json" -H "X-OptiGPU-Token: $TOKEN")
+  CODE=$(http_req GET "$PATHNAME" "$WORK/o.json" -H "X-KslotFit-Token: $TOKEN")
   # Must be "forbidden"
   expect_code "GET $PATHNAME is refused (changes need POST)" "$CODE" 403
 done
@@ -136,16 +136,16 @@ CODE=$(http_post /api/settings '{"reserveGiB": -5}' "$WORK/o.json")
 expect_code "settings: negative reserve" "$CODE" 409
 # Plain sentence
 check_py "settings: negative reserve is explained" "$WORK/o.json" 'd["error"].startswith("Not saved: ")'
-# A slice size of zero
+# A slot size of zero
 CODE=$(http_post /api/settings '{"plannedGiB": [27, 0]}' "$WORK/o.json")
 # Must be "conflict"
-expect_code "settings: a slice of 0 GiB" "$CODE" 409
+expect_code "settings: a slot of 0 GiB" "$CODE" 409
 # Plain sentence names the rule
-check_py "settings: a slice of 0 GiB is explained" "$WORK/o.json" '"greater than 0" in d["error"]'
-# More than 32 slices
+check_py "settings: a slot of 0 GiB is explained" "$WORK/o.json" '"greater than 0" in d["error"]'
+# More than 32 slots
 CODE=$(http_post /api/settings "{\"plannedGiB\": [$(python3 -I -c 'print(",".join(["1"] * 33))')]}" "$WORK/o.json")
 # Must be "conflict"
-expect_code "settings: 33 slices" "$CODE" 409
+expect_code "settings: 33 slots" "$CODE" 409
 
 section "Nothing changed"
 # The picture after all the refused requests

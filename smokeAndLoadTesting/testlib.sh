@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# testlib.sh - shared helpers of the opti-GPU shell tests (it is sourced by the other scripts, never run alone)
-# Simple description: counts PASS / FAIL / WARN / SKIP and talks to the local opti-GPU window.
+# testlib.sh - shared helpers of the KslotFit shell tests (it is sourced by the other scripts, never run alone)
+# Simple description: counts PASS / FAIL / WARN / SKIP and talks to the local KslotFit window.
 
-# Address of the opti-GPU window (the same default as listenAddress in the settings)
-OPTIGPU_URL="${OPTIGPU_URL:-http://127.0.0.1:8762}"
+# Address of the KslotFit window (the same default as listenAddress in the settings)
+KSLOTFIT_URL="${KSLOTFIT_URL:-http://127.0.0.1:8762}"
 # The installed program, used by the command-line checks
-OPTIGPU_BIN="${OPTIGPU_BIN:-/usr/local/bin/optiGPU}"
+KSLOTFIT_BIN="${KSLOTFIT_BIN:-/usr/local/bin/kslotfit}"
 # Longest wait for one request in seconds
 CURL_MAX="${CURL_MAX:-60}"
 # Private work folder for the answers; it is removed when the script ends
@@ -57,7 +57,7 @@ http_req() {
   # Remove the three from the list
   shift 3
   # Send the request, keep the body in OUTFILE and print the code; errors are silent because 000 says it
-  curl -sS -X "$method" -o "$out" -w '%{http_code}' --max-time "$CURL_MAX" "$@" "$OPTIGPU_URL$path" 2>/dev/null || true
+  curl -sS -X "$method" -o "$out" -w '%{http_code}' --max-time "$CURL_MAX" "$@" "$KSLOTFIT_URL$path" 2>/dev/null || true
 }
 # http_get is a plain GET: usage http_get PATH OUTFILE
 http_get() {
@@ -71,7 +71,7 @@ http_post() {
   # With a secret
   if [ -n "$tok" ]; then
     # Send the JSON and the secret header
-    http_req POST "$1" "$3" -H 'Content-Type: application/json' -H "X-OptiGPU-Token: $tok" --data-binary "$2"
+    http_req POST "$1" "$3" -H 'Content-Type: application/json' -H "X-KslotFit-Token: $tok" --data-binary "$2"
   else
     # Send the JSON without the secret
     http_req POST "$1" "$3" -H 'Content-Type: application/json' --data-binary "$2"
@@ -121,7 +121,7 @@ expect_code() {
 # fetch_token reads the secret that the window puts into its own page
 fetch_token() {
   # The page holds a line: const TOKEN = "...";
-  curl -s --max-time "$CURL_MAX" "$OPTIGPU_URL/" 2>/dev/null | sed -n 's/.*const TOKEN = "\([^"]*\)".*/\1/p' | head -n 1
+  curl -s --max-time "$CURL_MAX" "$KSLOTFIT_URL/" 2>/dev/null | sed -n 's/.*const TOKEN = "\([^"]*\)".*/\1/p' | head -n 1
 }
 # need_window stops the script with a clear message when the window does not answer
 need_window() {
@@ -132,9 +132,9 @@ need_window() {
   # Anything but 200 means the window is not running here
   if [ "$code" != "200" ]; then
     # Explain what to do
-    echo "The opti-GPU window does not answer at $OPTIGPU_URL (HTTP $code)."
-    echo "Start it in another terminal first:  sudo /usr/local/bin/optiGPU gui"
-    echo "(or set OPTIGPU_URL if it listens somewhere else)"
+    echo "The KslotFit window does not answer at $KSLOTFIT_URL (HTTP $code)."
+    echo "Start it in another terminal first:  sudo /usr/local/bin/kslotfit gui"
+    echo "(or set KSLOTFIT_URL if it listens somewhere else)"
     # Exit code 2 = could not run the tests
     exit 2
   fi

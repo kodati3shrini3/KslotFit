@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# load_api.sh - many quick calls to the opti-GPU window itself: does it stay responsive and unchanged?
+# load_api.sh - many quick calls to the KslotFit window itself: does it stay responsive and unchanged?
 # Read-only: it only reads /api/state, /api/plan and /api/compute (the same calls the page makes while it is open).
-# Needs: the window running (sudo /usr/local/bin/optiGPU gui), curl and python3.
+# Needs: the window running (sudo /usr/local/bin/kslotfit gui), curl and python3.
 # Environment: CLIENTS (parallel readers, default 4), ROUNDS (rounds per reader, default 10),
-#              MAX_AVG_MS (average answer time that still passes, default 5000), OPTIGPU_URL.
+#              MAX_AVG_MS (average answer time that still passes, default 5000), KSLOTFIT_URL.
 # Exit code: 0 all passed, 1 a check failed, 2 the window is not running.
 set -u
 # Folder of this script
@@ -42,7 +42,7 @@ client() {
     # Every address once per round
     for ep in "${ENDPOINTS[@]}"; do
       # Status code and total time; a failed call shows as 000
-      res=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time "$CURL_MAX" "$OPTIGPU_URL$ep" 2>/dev/null || true)
+      res=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time "$CURL_MAX" "$KSLOTFIT_URL$ep" 2>/dev/null || true)
       # Keep the line
       echo "$ep $res" >> "$WORK/times.$id"
     done

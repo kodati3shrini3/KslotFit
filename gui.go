@@ -1,16 +1,16 @@
-// Step G-3.6 (updated in G-3.10): optiGPU window (GUI)
+// Step G-3.6 (updated in G-3.10): kslotfit window (GUI)
 // Simple description: a small web server inside the same program. It serves one
 // page to the browser on this machine only and answers the page's questions.
 // Reading is always allowed; changing needs root and a typed word.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
 import (
 	"bytes"         // bytes collects the log of an apply for the page
 	"crypto/rand"   // rand creates the secret page token
-	_ "embed"       // embed puts the page inside the program
+	"embed"         // embed puts the page and the logos inside the program
 	"encoding/hex"  // hex turns the token into text
 	"encoding/json" // json talks to the page
 	"errors"        // errors recognises a missing settings file
@@ -32,6 +32,11 @@ import (
 //
 //go:embed index.html
 var indexHTML string
+
+// assetFiles holds the logos shown in the window (KslotFit, the termGate Consulting logo and the tab icon)
+//
+//go:embed assets/kslotfit-logo.png assets/termgate-logo.png assets/favicon.png
+var assetFiles embed.FS
 
 // applyWord and rollbackWord are the words the user must type in the window
 const (
@@ -56,7 +61,7 @@ type server struct {
 
 // stateAnswer is what the page receives when it asks for the current picture
 type stateAnswer struct {
-	Version    string       `json:"version"`    // optiGPU version
+	Version    string       `json:"version"`    // kslotfit version
 	Root       bool         `json:"root"`       // true when changes are possible
 	Installed  bool         `json:"installed"`  // true when the settings file exists
 	ConfigPath string       `json:"configPath"` // where the settings file is
@@ -125,9 +130,9 @@ func (s *server) guard(changing bool, h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		// Changing addresses need the POST method and the secret of our own page
-		if changing && (r.Method != http.MethodPost || r.Header.Get("X-OptiGPU-Token") != s.token) {
+		if changing && (r.Method != http.MethodPost || r.Header.Get("X-KslotFit-Token") != s.token) {
 			// Answer "forbidden"
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "request did not come from the opti-GPU window"})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "request did not come from the KslotFit window"})
 			// Stop here
 			return
 		}
@@ -136,6 +141,37 @@ func (s *server) guard(changing bool, h http.HandlerFunc) http.HandlerFunc {
 		// Run the real handler
 		h(w, r)
 	}
+}
+
+// assetNames are the only files the window serves besides the page (a fixed list, so no other path can be asked for)
+var assetNames = map[string]bool{"kslotfit-logo.png": true, "termgate-logo.png": true, "favicon.png": true}
+
+// handleAsset serves one of the logo files
+func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
+	// The file name is what follows /assets/
+	name := strings.TrimPrefix(r.URL.Path, "/assets/")
+	// Only the listed names exist (this also refuses any path with a slash or dots)
+	if !assetNames[name] {
+		// Everything else does not exist
+		http.NotFound(w, r)
+		// Stop here
+		return
+	}
+	// Read the file from inside the program
+	data, err := assetFiles.ReadFile("assets/" + name)
+	// A missing file cannot happen in a correct build; say so plainly if it does
+	if err != nil {
+		// Answer "not found"
+		http.NotFound(w, r)
+		// Stop here
+		return
+	}
+	// Say that the answer is a PNG picture
+	w.Header().Set("Content-Type", "image/png")
+	// Let the browser keep the picture for a few minutes (the logos do not change while the window runs)
+	w.Header().Set("Cache-Control", "max-age=300")
+	// Send the picture
+	w.Write(data)
 }
 
 // handleIndex serves the page with the secret placed inside it
@@ -574,7 +610,7 @@ func (s *server) handleModelCheck(w http.ResponseWriter, r *http.Request) {
 	// Is a job running
 	if j := s.job.view(); j != nil && j.State == "running" {
 		// Say so
-		holder = j.Action + " of " + j.Model + " (opti-GPU)"
+		holder = j.Action + " of " + j.Model + " (KslotFit)"
 	}
 	// Release
 	s.mu.Unlock()
@@ -1135,6 +1171,8 @@ func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	// The page itself
 	mux.HandleFunc("/", s.guard(false, s.handleIndex))
+	// The logos (fixed list of names)
+	mux.HandleFunc("/assets/", s.guard(false, s.handleAsset))
 	// Read-only: current picture
 	mux.HandleFunc("/api/state", s.guard(false, s.handleState))
 	// Read-only: share of GPU time per workload
@@ -1184,7 +1222,7 @@ func runGUI(cfg Config, configPath string) int {
 		return exitError
 	}
 	// Prepare the server data
-	s := &server{cfg: cfg, configPath: configPath, token: token, quit: func() { fmt.Println("opti-GPU window closed from the page"); os.Exit(exitOK) }}
+	s := &server{cfg: cfg, configPath: configPath, token: token, quit: func() { fmt.Println("KslotFit window closed from the page"); os.Exit(exitOK) }}
 	// Open the local port
 	ln, err := net.Listen("tcp", cfg.ListenAddress)
 	// A port that cannot be opened stops the window
@@ -1195,7 +1233,7 @@ func runGUI(cfg Config, configPath string) int {
 		return exitError
 	}
 	// Tell the user where to look
-	fmt.Println("opti-GPU window: http://" + cfg.ListenAddress + "  (this machine only; stop with Ctrl+C)")
+	fmt.Println("KslotFit window: http://" + cfg.ListenAddress + "  (this machine only; stop with Ctrl+C)")
 	// Say whether changes are possible in this run
 	if isRoot() {
 		// Started with sudo
@@ -1217,14 +1255,14 @@ func runGUI(cfg Config, configPath string) int {
 			// No change running: stop at once
 			if s.busy.TryLock() {
 				// Say goodbye and end the program
-				fmt.Println("opti-GPU window stopped")
+				fmt.Println("KslotFit window stopped")
 				// End with success
 				os.Exit(exitOK)
 			}
 			// A change is running and the user pressed twice: stop anyway and say what that means
 			if warned {
 				// Warn about the possible half-done change
-				fmt.Println(symbolFail + " stopped during a change; check the state with: optiGPU report (newest backup is in " + cfg.BackupDir + ")")
+				fmt.Println(symbolFail + " stopped during a change; check the state with: kslotfit report (newest backup is in " + cfg.BackupDir + ")")
 				// End with an error
 				os.Exit(exitError)
 			}

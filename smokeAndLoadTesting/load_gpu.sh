@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# load_gpu.sh - puts real GPU load on one RUNNING vLLM model and watches opti-GPU while it works
+# load_gpu.sh - puts real GPU load on one RUNNING vLLM model and watches KslotFit while it works
 # It changes nothing in the cluster, but it makes the GPU busy: so it only runs with the option --go.
-# Model-agnostic: it takes the first running model that opti-GPU lists (or MODEL=name) and asks the model what it is called.
+# Model-agnostic: it takes the first running model that KslotFit lists (or MODEL=name) and asks the model what it is called.
 # Needs: the window running, a running vLLM model, curl and python3 (and kubectl to find the model's address).
 # Environment: MODEL (namespace of the model), REQUESTS (default 8), CONCURRENCY (default 4), MAX_TOKENS (default 200),
-#              MODEL_URL (skip kubectl and use this address, e.g. http://10.43.0.5:80), OPTIGPU_URL.
+#              MODEL_URL (skip kubectl and use this address, e.g. http://10.43.0.5:80), KSLOTFIT_URL.
 # Exit code: 0 all passed, 1 a check failed, 2 could not run (window or model missing, or --go not given).
 set -u
 # Folder of this script
@@ -35,7 +35,7 @@ NAME="${MODEL:-$(jpy "$WORK/state.json" 'next((m["name"] for m in (d["models"] o
 # Without a running model there is nothing to load
 if [ -z "$NAME" ]; then
   # Explain and stop
-  echo "  No running vLLM model found. Load one in the opti-GPU window first."
+  echo "  No running vLLM model found. Load one in the KslotFit window first."
   exit 2
 fi
 # Say which model is used
@@ -46,7 +46,7 @@ if [ -n "${MODEL_URL:-}" ]; then
   # Use the given address
   BASE="$MODEL_URL"
 else
-  # The kubectl program and the label selector come from the settings of opti-GPU
+  # The kubectl program and the label selector come from the settings of KslotFit
   KUBECTL="$(jpy "$WORK/state.json" 'd["config"]["kubectlPath"]')"
   # The labels that mark a model server
   SELECTOR="$(jpy "$WORK/state.json" 'd["config"]["vllmSelector"]')"
@@ -90,7 +90,7 @@ print(json.dumps({"model": sys.argv[1], "max_tokens": int(sys.argv[2]), "tempera
 sample() {
   # Run until the stop file appears
   while [ ! -e "$WORK/stop" ]; do
-    # Read the state of opti-GPU
+    # Read the state of KslotFit
     http_get /api/state "$WORK/s.json" > /dev/null
     # The highest GPU compute percentage of all GPUs (-1 when none is reported)
     UTIL=$(jpy "$WORK/s.json" 'max([g["UtilPercent"] for g in (d["state"]["Gpus"] or [])] or [-1])' 2>/dev/null || echo -1)
@@ -140,12 +140,12 @@ print("        answer time: min %.1fs  avg %.1fs  max %.1fs" % (t[0], sum(t) / l
 # The peak numbers of the watcher (the file may be empty when everything was very fast)
 read -r PEAK_UTIL PEAK_RUN PEAK_PODS < <(awk 'BEGIN {u=-1; r=0; p=0} {if ($1>u) u=$1; if ($2>r) r=$2; if ($3>p) p=$3} END {print u, r, p}' "$WORK/samples.txt")
 # GPU compute must have risen above zero
-if [ "${PEAK_UTIL%.*}" -gt 0 ] 2>/dev/null; then pass "GPU compute rose to ${PEAK_UTIL}% (seen by opti-GPU)"; else warn "opti-GPU saw no GPU compute (the answers may be too short: raise MAX_TOKENS)"; fi
+if [ "${PEAK_UTIL%.*}" -gt 0 ] 2>/dev/null; then pass "GPU compute rose to ${PEAK_UTIL}% (seen by KslotFit)"; else warn "KslotFit saw no GPU compute (the answers may be too short: raise MAX_TOKENS)"; fi
 # The model must have worked on requests
 if [ "${PEAK_RUN%.*}" -gt 0 ] 2>/dev/null; then pass "the model reported up to ${PEAK_RUN} requests running at once"; else warn "no running requests seen in the model's metrics (answers too short, or no /metrics)"; fi
 # At least one pod must have shown GPU time
-if [ "${PEAK_PODS}" -gt 0 ] 2>/dev/null; then pass "up to ${PEAK_PODS} pod(s) showed GPU time in opti-GPU (ACTIVE badge source)"; else warn "opti-GPU showed no pod with GPU time"; fi
-# opti-GPU must still work after the load
+if [ "${PEAK_PODS}" -gt 0 ] 2>/dev/null; then pass "up to ${PEAK_PODS} pod(s) showed GPU time in KslotFit (ACTIVE badge source)"; else warn "KslotFit showed no pod with GPU time"; fi
+# KslotFit must still work after the load
 CODE=$(http_get /api/state "$WORK/state.json")
 # Must be answered with no error
 expect_code "state still answers after the load" "$CODE" 200

@@ -1,4 +1,4 @@
-// Step G-3.6: unit tests for the optiGPU window and install
+// Step G-3.6: unit tests for the kslotfit window and install
 // Simple description: proves with a pretend cluster that the window answers,
 // that changes need the page secret and the typed word, and that install
 // creates the settings file and folders without touching the cluster.
@@ -14,6 +14,7 @@ import (
 	"net/http/httptest" // httptest runs the window without a real port
 	"os"                // os checks files
 	"path/filepath"     // filepath builds test paths
+	"regexp"            // regexp finds the picture names in the page
 	"strings"           // strings builds request bodies
 	"testing"           // testing is the Go unit test framework
 	"time"              // time gives the short waits of the close test
@@ -28,13 +29,13 @@ func newTestServer(t *testing.T, f *fakeCluster) (*server, http.Handler) {
 	// Put it back when the test ends
 	t.Cleanup(func() { installBinPath = oldBin })
 	// Install into the test folder instead of the system folder
-	installBinPath = filepath.Join(t.TempDir(), "bin", "optiGPU")
+	installBinPath = filepath.Join(t.TempDir(), "bin", "kslotfit")
 	// Keep the icon files, the menu entry and the desktop icon inside test folders too
 	fakeDesktop(t)
 	// Create the folder for the pretend program
 	os.MkdirAll(filepath.Dir(installBinPath), 0o755)
 	// Build the window with a fixed secret
-	s := &server{cfg: cfg, configPath: filepath.Join(t.TempDir(), "etc", "optiGPU.json"), token: "secret"}
+	s := &server{cfg: cfg, configPath: filepath.Join(t.TempDir(), "etc", "kslotfit.json"), token: "secret"}
 	// Return the window and its address table
 	return s, s.routes()
 }
@@ -48,7 +49,7 @@ func call(h http.Handler, method, path, host, token, body string) (int, map[stri
 	// Add the page secret when one is given
 	if token != "" {
 		// Set the secret header
-		r.Header.Set("X-OptiGPU-Token", token)
+		r.Header.Set("X-KslotFit-Token", token)
 	}
 	// Record the answer
 	w := httptest.NewRecorder()
@@ -335,5 +336,70 @@ func TestQuitClosesOnlyWhenIdle(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		// Report
 		t.Fatal("the window did not close")
+	}
+}
+
+// get sends one GET request and returns the whole recorded answer (call() only keeps JSON)
+func get(h http.Handler, path, host string) *httptest.ResponseRecorder {
+	// Build the request with the host name the browser would send
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	// Set the host
+	r.Host = host
+	// Record the answer
+	w := httptest.NewRecorder()
+	// Let the window answer
+	h.ServeHTTP(w, r)
+	// Hand the answer back
+	return w
+}
+
+// TestWindowServesItsLogos proves the three logo files are served as PNG pictures, and that nothing else can be asked for under /assets/
+func TestWindowServesItsLogos(t *testing.T) {
+	// A window on a pretend cluster
+	_, h := newTestServer(t, &fakeCluster{})
+	// The three listed files
+	for _, name := range []string{"kslotfit-logo.png", "termgate-logo.png", "favicon.png"} {
+		// Ask for the file
+		w := get(h, "/assets/"+name, "127.0.0.1:8762")
+		// It must be there, as a PNG picture
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" || !bytes.HasPrefix(w.Body.Bytes(), []byte("\x89PNG")) {
+			t.Errorf("%s: code %d, type %q, %d bytes", name, w.Code, w.Header().Get("Content-Type"), w.Body.Len())
+		}
+	}
+	// Names that are not on the list must not be served (an unknown file, a source file, a folder walk)
+	for _, bad := range []string{"/assets/other.png", "/assets/", "/assets/../gui.go", "/assets/%2e%2e/gui.go", "/assets/kslotfit-logo.png/x"} {
+		// Ask for it
+		if w := get(h, bad, "127.0.0.1:8762"); w.Code == http.StatusOK {
+			t.Errorf("%s was served", bad)
+		}
+	}
+	// A request that does not name this machine is refused, like every other address
+	if w := get(h, "/assets/favicon.png", "evil.example.com"); w.Code != http.StatusForbidden {
+		t.Errorf("foreign host got code %d, want 403", w.Code)
+	}
+}
+
+// TestPageNamesKslotFitAndUsesSlots proves the page shows the product logo, the About box with the maker's logo, every picture it asks for exists, and the old words are gone
+func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
+	// The title and the logos the page must carry
+	for _, want := range []string{"<title>KslotFit: GPU slots for K3s pods</title>", `src="/assets/kslotfit-logo.png"`, `id="aboutdlg"`, `src="/assets/termgate-logo.png"`, `href="/assets/favicon.png"`} {
+		// Look for it in the page
+		if !strings.Contains(indexHTML, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	// Every /assets/ picture that the page names must be on the served list
+	for _, m := range regexp.MustCompile(`/assets/([A-Za-z0-9._-]+)`).FindAllStringSubmatch(indexHTML, -1) {
+		// Check the name
+		if !assetNames[m[1]] {
+			t.Errorf("the page asks for /assets/%s, which is not served", m[1])
+		}
+	}
+	// The old product name and the old word for a planned size must not be shown any more (the code names kslotfit stay)
+	for _, old := range []string{"opti" + "-GPU", "Slice", "slices ", "slice "} {
+		// Look for it in the page
+		if strings.Contains(indexHTML, old) {
+			t.Errorf("the page still contains %q", old)
+		}
 	}
 }

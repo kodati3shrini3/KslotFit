@@ -1,9 +1,9 @@
-// Step G-3.10: optiGPU load check
-// Simple description: before any change optiGPU looks at what the GPU is doing.
+// Step G-3.10: kslotfit load check
+// Simple description: before any change kslotfit looks at what the GPU is doing.
 // A change restarts the device plugin, so running work could be lost. The user
 // must first cut the load, or accept the loss on purpose.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file

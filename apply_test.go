@@ -1,4 +1,4 @@
-// Step G-3.5: unit tests for optiGPU apply mode and rollback
+// Step G-3.5: unit tests for kslotfit apply mode and rollback
 // Simple description: a pretend cluster (no real kubectl) proves that apply
 // changes only the replicas number, verifies, and rolls back when a check fails.
 
@@ -150,7 +150,7 @@ func setup(t *testing.T, f *fakeCluster) Config {
 	// Allow up to 4 slots in the tests
 	cfg.SlotCeiling = 4
 	// Keep backups and the log inside the test folder
-	cfg.BackupDir, cfg.LogFile = filepath.Join(t.TempDir(), "backup"), filepath.Join(t.TempDir(), "log", "optiGPU.log")
+	cfg.BackupDir, cfg.LogFile = filepath.Join(t.TempDir(), "backup"), filepath.Join(t.TempDir(), "log", "kslotfit.log")
 	// The older tests check other things, so the rollback proof is off here (proof_test.go switches it on)
 	cfg.RequireRollbackProof = false
 	// Give up quickly when a node check fails
@@ -185,7 +185,7 @@ func TestApplySuccess(t *testing.T) {
 		t.Fatalf("code %d, fake %+v\n%s", code, f, buf.String())
 	}
 	// The lock file must be gone again
-	if _, err := os.Stat(filepath.Join(cfg.BackupDir, "optiGPU.lock")); err == nil {
+	if _, err := os.Stat(filepath.Join(cfg.BackupDir, "kslotfit.lock")); err == nil {
 		// Report the left-over lock
 		t.Fatal("lock file was not removed")
 	}
@@ -324,13 +324,13 @@ func TestLabelLagIsNotAFailure(t *testing.T) {
 	}
 }
 
-// TestStaleLock proves that a lock left by a killed optiGPU is taken over, and a live one is respected
+// TestStaleLock proves that a lock left by a killed kslotfit is taken over, and a live one is respected
 func TestStaleLock(t *testing.T) {
 	// Test settings with their own backup folder
 	cfg := setup(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
 	// Create the folder and name the lock file
 	os.MkdirAll(cfg.BackupDir, 0o700)
-	path := filepath.Join(cfg.BackupDir, "optiGPU.lock")
+	path := filepath.Join(cfg.BackupDir, "kslotfit.lock")
 	// A lock of a process that does not exist is stale
 	os.WriteFile(path, []byte("999999\n"), 0o600)
 	// Taking the lock must work and replace the file
@@ -347,7 +347,7 @@ func TestStaleLock(t *testing.T) {
 	if _, err := lock(cfg); err == nil {
 		t.Fatal("a lock of a live process was taken over")
 	}
-	// An empty lock file of an older optiGPU, older than a minute, is stale
+	// An empty lock file of an older kslotfit, older than a minute, is stale
 	os.WriteFile(path, nil, 0o600)
 	// Make the file two minutes old
 	old := time.Now().Add(-2 * time.Minute)

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# regress_plan.sh - regression test of the Slice plan: numbering, matching and the memory maths
+# regress_plan.sh - regression test of the Slot plan: numbering, matching and the memory maths
 # Read-only: it only asks /api/plan with typed sizes (the typed sizes are never saved).
 # Protects (decisions of 2026-11-20): the typed splits keep their order and the rest is always the last split, never an extra one (Box = typed position, Slice = number shown);
-# a running model sits in the smallest free slice that holds it (by the model's own memory need);
-# "Room left after reserving" = room before - (size + 1 GiB margin), counted in the order shown; both views give the same slice numbers.
-# Needs: the window running (sudo /usr/local/bin/optiGPU gui), curl and python3. Environment: OPTIGPU_URL.
+# a running model sits in the smallest free slot that holds it (by the model's own memory need);
+# "Room left after reserving" = room before - (size + 1 GiB margin), counted in the order shown; both views give the same slot numbers.
+# Needs: the window running (sudo /usr/local/bin/kslotfit gui), curl and python3. Environment: KSLOTFIT_URL.
 # Exit code: 0 all passed, 1 a check failed, 2 the window is not running.
 set -u
 # Folder of this script
@@ -36,14 +36,14 @@ bad = []
 used = sorted(r["Box"] for r in rows if r["Kind"] in ("running", "planned") and r["Box"] > 0 and not r.get("Rest"))
 # Only when sizes were typed
 if n > 0 and used != list(range(1, n + 1)):
-    bad.append("slice numbers %s are not exactly 1..%d" % (used, n))
+    bad.append("slot numbers %s are not exactly 1..%d" % (used, n))
 # Rule 2: the remainder is the next number
 rem = [r for r in rows if r["Kind"] == "remainder"]
-# A running workload may sit in the rest slice: then the rest is that row and there is no free remainder row
+# A running workload may sit in the rest slot: then the rest is that row and there is no free remainder row
 rest_run = [r for r in rows if r["Kind"] == "running" and r.get("Rest")]
 # With typed sizes the rest is exactly one row with the next number: a free remainder, or a running workload
 if n > 0 and (len(rem) + len(rest_run) != 1 or (rem and rem[0]["Box"] != n + 1) or (rest_run and rest_run[0]["Box"] != n + 1)):
-    bad.append("the rest is not exactly one row with slice number %d" % (n + 1))
+    bad.append("the rest is not exactly one row with slot number %d" % (n + 1))
 # Rule 3: a row with a number shows the size that was typed at that position
 for r in rows:
     # Planned rows and matched running rows
@@ -52,44 +52,44 @@ for r in rows:
         want = sizes[r["Box"] - 1]
         # Compare
         if abs(r["PlannedGiB"] - want) > EPS:
-            bad.append("slice %d shows %.2f GiB but %.2f GiB was typed" % (r["Box"], r["PlannedGiB"], want))
-# Rule 4: a running workload never sits in a slice smaller than the memory it holds
+            bad.append("slot %d shows %.2f GiB but %.2f GiB was typed" % (r["Box"], r["PlannedGiB"], want))
+# Rule 4: a running workload never sits in a slot smaller than the memory it holds
 for r in rows:
     # Matched running rows
     if r["Kind"] == "running" and r["Box"] > 0 and r["PlannedGiB"] + EPS < r["MeasuredGiB"]:
-        bad.append("%s holds %.2f GiB but sits in a %.2f GiB slice" % (r["Name"], r["MeasuredGiB"], r["PlannedGiB"]))
+        bad.append("%s holds %.2f GiB but sits in a %.2f GiB slot" % (r["Name"], r["MeasuredGiB"], r["PlannedGiB"]))
 # Rule 5: a planned row needs its size plus the margin
 for r in rows:
     # Planned rows only
     if r["Kind"] == "planned" and abs(r["NeedGiB"] - (r["PlannedGiB"] + r["MarginGiB"])) > EPS:
-        bad.append("slice %d needs %.2f but size + margin is %.2f" % (r["Box"], r["NeedGiB"], r["PlannedGiB"] + r["MarginGiB"]))
-# Rule 6: slices are numbered 1, 2, 3, ... in the order shown: the typed splits in their order, the rest always last
+        bad.append("slot %d needs %.2f but size + margin is %.2f" % (r["Box"], r["NeedGiB"], r["PlannedGiB"] + r["MarginGiB"]))
+# Rule 6: slots are numbered 1, 2, 3, ... in the order shown: the typed splits in their order, the rest always last
 held = [r for r in rows if not (r["Kind"] == "running" and r["Box"] == 0)]
-# The numbers of the rows that hold a slice, in the order shown
+# The numbers of the rows that hold a slot, in the order shown
 nums = [r["Slice"] for r in held]
 # They must be exactly 1..m
 if nums != list(range(1, len(held) + 1)):
-    bad.append("slice numbers shown are %s, not 1..%d" % (nums, len(held)))
+    bad.append("slot numbers shown are %s, not 1..%d" % (nums, len(held)))
 # The typed positions never go down along the list
 boxes = [r["Box"] for r in held]
 # Compare with the sorted list
 if boxes != sorted(boxes):
-    bad.append("slices are not in typed order: %s" % boxes)
-# The rest, when there is one, is the last slice
+    bad.append("slots are not in typed order: %s" % boxes)
+# The rest, when there is one, is the last slot
 if held and any(r["Kind"] == "remainder" or r.get("Rest") for r in held) and not (held[-1]["Kind"] == "remainder" or held[-1].get("Rest")):
-    bad.append("the rest is not the last slice")
-# A running workload without a slice must carry number 0
+    bad.append("the rest is not the last slot")
+# A running workload without a slot must carry number 0
 for r in rows:
     # Only those
     if r["Kind"] == "running" and r["Box"] == 0 and r["Slice"] != 0:
-        bad.append("%s holds no slice but shows slice number %d" % (r["Name"], r["Slice"]))
+        bad.append("%s holds no slot but shows slot number %d" % (r["Name"], r["Slice"]))
 # Those workloads come first when no sizes were typed, else last
 free_idx = [i for i, r in enumerate(rows) if r["Kind"] == "running" and r["Box"] == 0]
 # Where they should be
 want_idx = list(range(len(free_idx))) if n == 0 else list(range(len(rows) - len(free_idx), len(rows)))
 # Compare
 if free_idx != want_idx:
-    bad.append("workloads without a slice are not at the expected end of the list: rows %s" % free_idx)
+    bad.append("workloads without a slot are not at the expected end of the list: rows %s" % free_idx)
 # Rule 7: the memory left is counted row by row in the order shown
 left = b["FreeGiB"] + (sum(r["MeasuredGiB"] for r in rows if r["Kind"] == "running") if layout == "1" else 0)
 # Walk the rows
@@ -99,10 +99,10 @@ for r in rows:
         left -= r["NeedGiB"]
         # What is shown must be the running total
         if abs(r["LeftGiB"] - left) > EPS:
-            bad.append("room left after %s is %.2f but the running total is %.2f" % (r["Name"] or "slice %d" % r["Box"], r["LeftGiB"], left))
+            bad.append("room left after %s is %.2f but the running total is %.2f" % (r["Name"] or "slot %d" % r["Box"], r["LeftGiB"], left))
     # A planned row that does not fit leaves the memory as it is
     elif r["Kind"] == "planned" and abs(r["LeftGiB"] - left) > EPS:
-        bad.append("slice %d does not fit but changes the room left" % r["Box"])
+        bad.append("slot %d does not fit but changes the room left" % r["Box"])
 # Rule 8: the remainder is what is left, minus one margin
 if rem:
     # What reaches the remainder
@@ -122,19 +122,19 @@ if n > 0:
     extra = sum(1 for r in rows if r["Kind"] == "planned" and r["Fits"]) + (1 if rem and rem[0]["Fits"] else 0)
     # Compare
     if b["ExtraPods"] != extra:
-        bad.append("ExtraPods is %d but %d slices fit" % (b["ExtraPods"], extra))
+        bad.append("ExtraPods is %d but %d slots fit" % (b["ExtraPods"], extra))
 # Print every problem on its own line
 for line in bad:
     print(line)
 PY
 }
 
-# same_boxes checks that both views give the same slice number to every running workload. usage: same_boxes FILE_NOW FILE_LAYOUT
+# same_boxes checks that both views give the same slot number to every running workload. usage: same_boxes FILE_NOW FILE_LAYOUT
 same_boxes() {
   # Isolated Python compares the two answers
   python3 -I -c '
 import json, sys
-# The typed position and the slice number shown, for every running workload in one answer
+# The typed position and the slot number shown, for every running workload in one answer
 def boxes(path):
     d = json.load(open(path))
     return {r["Name"]: (r["Box"], r["Slice"]) for r in (d["budget"]["Plan"] or []) if r["Kind"] == "running"}
@@ -143,7 +143,7 @@ sys.exit(0 if boxes(sys.argv[1]) == boxes(sys.argv[2]) else 1)
 ' "$1" "$2"
 }
 
-section "Slice plan rules (typed sizes, both views)"
+section "Slot plan rules (typed sizes, both views)"
 # Stops with a clear message when the window is not running
 need_window
 # Sets of typed sizes: small, two in both orders, equal sizes, too big for the machine, many sizes
@@ -165,7 +165,7 @@ for SIZES in "5" "27,8" "8,27" "10,10,10" "9999" "1,2,3,4,5,6,7,8" "20,0.1" "40,
       fail "sizes $SIZES, layout=$LAYOUT"; printf '%s\n' "$PROBLEMS" | sed 's/^/        /'
     fi
   done
-  # Both views must give the same slice number to every running workload
+  # Both views must give the same slot number to every running workload
   if same_boxes "$WORK/plan.0.json" "$WORK/plan.1.json"; then pass "sizes $SIZES: both views number the running workloads the same"; else fail "sizes $SIZES: the two views number the running workloads differently"; fi
 done
 # No sizes typed: the saved or default plan
@@ -196,7 +196,7 @@ expect_code "33 sizes answered" "$CODE" 200
 # The same sentence names the limit
 check_py "33 sizes are refused (at most 32)" "$WORK/bad.json" '"at most 32" in d["error"]'
 
-section "Running models: a model goes into the smallest free slice that holds its own need"
+section "Running models: a model goes into the smallest free slot that holds its own need"
 # The live state: which models run and what they need
 CODE=$(http_get /api/state "$WORK/state.json")
 # Must be answered
@@ -223,25 +223,25 @@ if [ "$NMODELS" -eq 0 ] || [ "$NMODELS" -ne "$NROWS" ]; then
   # Say why
   skip "needs running vLLM models only (models running: $NMODELS, running workloads: $NROWS); load a model and run again"
 else
-  # Case A: one slice per running model, each as big as the biggest need or measurement plus 1 GiB: every workload must get its own slice
+  # Case A: one slot per running model, each as big as the biggest need or measurement plus 1 GiB: every workload must get its own slot
   SIZES_A="$(python3 -I -c '
 import math, sys
 # Biggest memory any workload holds, from the measurement and from the needs
 big = max([float(sys.argv[1])] + [float(l.split()[1]) for l in open(sys.argv[2])])
-# One slice per running model
+# One slot per running model
 print(",".join([str(math.ceil(big) + 1)] * len(open(sys.argv[2]).readlines())))
 ' "$MAXMEAS" "$WORK/running.txt")"
   # Ask for that plan
   http_get "/api/plan?sizes=$SIZES_A&layout=1" "$WORK/plan.a.json" > /dev/null
-  # Every running workload has a slice, and no slice is used twice
-  check_py "sizes $SIZES_A: every running workload gets its own slice" "$WORK/plan.a.json" 'all(r["Box"] > 0 for r in d["budget"]["Plan"] if r["Kind"] == "running") and len({r["Box"] for r in d["budget"]["Plan"] if r["Kind"] == "running"}) == sum(1 for r in d["budget"]["Plan"] if r["Kind"] == "running")'
-  # Case B: only with one running model: three slices, the smallest one that holds it must be taken
+  # Every running workload has a slot, and no slot is used twice
+  check_py "sizes $SIZES_A: every running workload gets its own slot" "$WORK/plan.a.json" 'all(r["Box"] > 0 for r in d["budget"]["Plan"] if r["Kind"] == "running") and len({r["Box"] for r in d["budget"]["Plan"] if r["Kind"] == "running"}) == sum(1 for r in d["budget"]["Plan"] if r["Kind"] == "running")'
+  # Case B: only with one running model: three slots, the smallest one that holds it must be taken
   if [ "$NMODELS" -eq 1 ]; then
     # The need of that model and its measured memory
     NEED=$(awk '{print $2}' "$WORK/running.txt")
     # The measured memory must not be above the need, else the key is the measurement and the test would guess wrong
     if python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) <= float(sys.argv[2]) else 1)' "$MAXMEAS" "$NEED"; then
-      # Three slices: a big one, one just big enough (need rounded up to 0.1), and a middle one
+      # Three slots: a big one, one just big enough (need rounded up to 0.1), and a middle one
       SIZES_B="$(python3 -I -c '
 import math, sys
 # Need rounded up to one decimal
@@ -251,15 +251,15 @@ print("%.1f,%.1f,%.1f" % (n + 20, n, n + 10))
 ' "$NEED")"
       # Ask for that plan
       http_get "/api/plan?sizes=$SIZES_B&layout=1" "$WORK/plan.b.json" > /dev/null
-      # The model must sit in slice 2
-      check_py "sizes $SIZES_B: the model takes slice 2, the smallest slice that holds it" "$WORK/plan.b.json" 'any(r["Kind"] == "running" and r["Box"] == 2 for r in d["budget"]["Plan"])'
+      # The model must sit in slot 2
+      check_py "sizes $SIZES_B: the model takes slot 2, the smallest slot that holds it" "$WORK/plan.b.json" 'any(r["Kind"] == "running" and r["Box"] == 2 for r in d["budget"]["Plan"])'
     else
       # Say why
-      skip "measured memory is above the model's need ($MAXMEAS > $NEED GiB); smallest-slice case not tested"
+      skip "measured memory is above the model's need ($MAXMEAS > $NEED GiB); smallest-slot case not tested"
     fi
   else
     # Say why
-    skip "smallest-slice case needs exactly one running model (found $NMODELS)"
+    skip "smallest-slot case needs exactly one running model (found $NMODELS)"
   fi
 fi
 

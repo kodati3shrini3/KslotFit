@@ -1,9 +1,9 @@
-// Step G-3.6: optiGPU install and uninstall
+// Step G-3.6: kslotfit install and uninstall
 // Simple description: shows what you must know before installing, asks you to
 // type the word install, and only then creates the settings file and folders.
 // It never touches the cluster.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -18,8 +18,8 @@ import (
 	"strings"       // strings trims the typed word
 )
 
-// installBinPath is where install places the optiGPU program; tests replace it
-var installBinPath = "/usr/local/bin/optiGPU"
+// installBinPath is where install places the kslotfit program; tests replace it
+var installBinPath = "/usr/local/bin/kslotfit"
 
 // installWord is the word the user must type to install
 const installWord = "install"
@@ -34,19 +34,19 @@ type Notice struct {
 func installNotices(cfg Config) []Notice {
 	// Return the fixed list: warnings first, then information
 	return []Notice{
-		{"warning", "sudo (root) is required to install opti-GPU and to apply a change"},                                                 // root prerequisite
+		{"warning", "sudo (root) is required to install KslotFit and to apply a change"},                                                 // root prerequisite
 		{"warning", "Applying a change restarts the NVIDIA device plugin; use a maintenance window"},                                     // official recommendation
-		{"warning", "There is no memory or fault isolation between GPU slices; one pod can starve another"},                              // official limitation
-		{"warning", "More slices do not give more compute"},                                                                              // official limitation
-		{"warning", "GPU pods may restart during a change; opti-GPU detects it and rolls back, but cannot undo a restart"},               // honest limit
+		{"warning", "There is no memory or fault isolation between GPU slots; one pod can starve another"},                               // official limitation
+		{"warning", "More slots do not give more compute"},                                                                               // official limitation
+		{"warning", "GPU pods may restart during a change; KslotFit detects it and rolls back, but cannot undo a restart"},               // honest limit
 		{"info", "Linux on arm64 or amd64"},                                                                                              // platform
 		{"info", "Kubernetes with the NVIDIA GPU Operator and a time-slicing ConfigMap"},                                                 // cluster prerequisite
 		{"info", "kubectl with cluster access, and nvidia-smi"},                                                                          // tools
 		{"info", fmt.Sprintf("At least 1 NVIDIA GPU and a memory pool of %.0f GiB or more", cfg.MinPoolGiB)},                             // size prerequisite
 		{"info", "A browser for the window; address " + cfg.ListenAddress + " (local only)"},                                             // GUI prerequisite
-		{"info", "opti-GPU reads no Secrets. Installing does not touch the cluster"},                                                     // reassurance
-		{"info", "Install also adds the opti-GPU icon: in the application menu and on the desktop of the user who started it with sudo"}, // icon
-		{"info", "Uninstall: 'optiGPU uninstall --confirm' (also removes the icon). The cluster keeps its last value"},                   // plug and play
+		{"info", "KslotFit reads no Secrets. Installing does not touch the cluster"},                                                     // reassurance
+		{"info", "Install also adds the KslotFit icon: in the application menu and on the desktop of the user who started it with sudo"}, // icon
+		{"info", "Uninstall: 'kslotfit uninstall --confirm' (also removes the icon). The cluster keeps its last value"},                  // plug and play
 	}
 }
 
@@ -55,7 +55,7 @@ func doInstall(cfg Config, configPath string) ([]string, error) {
 	// Installing needs root because it writes to system folders
 	if !isRoot() {
 		// Refuse with the reason
-		return nil, errors.New("install needs root: start opti-GPU with sudo")
+		return nil, errors.New("install needs root: start KslotFit with sudo")
 	}
 	// Collect what was done for the user
 	var done []string
@@ -161,7 +161,7 @@ func saveConfig(cfg Config, path string) error {
 // installTerminal is the install dialog for the terminal
 func installTerminal(cfg Config, configPath string, in io.Reader, out io.Writer) int {
 	// Print the title
-	fmt.Fprintln(out, "opti-GPU install - please read everything before you continue")
+	fmt.Fprintln(out, "KslotFit install - please read everything before you continue")
 	// Print every prerequisite with its symbol
 	for _, n := range installNotices(cfg) {
 		// Warnings get a red warning symbol
@@ -223,7 +223,7 @@ func installTerminal(cfg Config, configPath string, in io.Reader, out io.Writer)
 		return exitError
 	}
 	// Print the happy end
-	fmt.Fprintln(out, symbolPass+" opti-GPU is installed. The cluster was not touched.")
+	fmt.Fprintln(out, symbolPass+" KslotFit is installed. The cluster was not touched.")
 	// Nothing went wrong
 	return exitOK
 }

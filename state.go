@@ -1,8 +1,8 @@
-// Step G-3.3 (updated in G-3.6b): optiGPU read state
+// Step G-3.3 (updated in G-3.6b): kslotfit read state
 // Simple description: reads the current GPU slot and memory situation.
 // Everything in this file is read-only. It never reads Kubernetes Secrets.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -55,7 +55,7 @@ type GpuInfo struct {
 	MemTotalGiB float64 // own memory of the GPU (0 when it shares the machine memory)
 }
 
-// State is the full picture optiGPU works with
+// State is the full picture kslotfit works with
 type State struct {
 	Nodes      []GpuNode // nodes with GPU slots
 	Pods       []GpuPod  // pods that ask for GPU slots
@@ -274,7 +274,7 @@ func parseConfigMapKey(data []byte, key string) (string, error) {
 func parseReplicas(text string) (int, error) {
 	// Find all replicas lines
 	found := replicasLine.FindAllStringSubmatch(text, -1)
-	// Exactly one line is expected, otherwise optiGPU refuses to guess
+	// Exactly one line is expected, otherwise kslotfit refuses to guess
 	if len(found) != 1 {
 		// Stop with a clear error
 		return 0, fmt.Errorf("expected exactly 1 replicas line, found %d", len(found))

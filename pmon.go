@@ -4,7 +4,7 @@
 // the last second). The process id is linked to its pod through its cgroup, so
 // the window can show which workload is using the GPU right now.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file

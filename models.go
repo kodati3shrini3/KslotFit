@@ -3,7 +3,7 @@
 // and starts (1 pod) or stops (0 pods) a model with the same kubectl calls, the same waits
 // and the same lock file as the Start vLLM and Stop vLLM icons, so the two never clash.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -493,10 +493,10 @@ func bestBox(plan []PlanRow, need float64) float64 {
 	return r.PlannedGiB
 }
 
-// sliceLabel is the name of a slice for the user: "Slice 2 (the rest)"
+// sliceLabel is the name of a slice for the user: "Slot 2 (the rest)"
 func sliceLabel(r PlanRow) string {
 	// The number
-	label := fmt.Sprintf("Slice %d", r.Slice)
+	label := fmt.Sprintf("Slot %d", r.Slice)
 	// The rest is the last split
 	if r.Kind == "remainder" || r.Rest {
 		// Say so
@@ -568,10 +568,10 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 	if row, ok := bestSlice(b.Plan, m.NeedGiB); ok {
 		// The label says which slice, so the user knows where the model will sit
 		label, box := sliceLabel(row), row.PlannedGiB
-		add("A planned slice holds it", fmt.Sprintf("%s, %.1f GiB (the smallest free slice that holds it)", label, box), "ok")
+		add("A planned slot holds it", fmt.Sprintf("%s, %.1f GiB (the smallest free slot that holds it)", label, box), "ok")
 	} else if m.NeedGiB > 0 {
 		// No box: only a hint, the memory checks decide
-		add("A planned slice holds it", "no free planned slice is big enough (see Slice plan)", "warn")
+		add("A planned slot holds it", "no free planned slot is big enough (see Slot plan)", "warn")
 	}
 	// 7. Compute is shared
 	if n := len(runningPods(st)); n > 0 {
@@ -598,7 +598,7 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 	return cs, true
 }
 
-// sliceOf names the slice that a model holds in the plan ("not matched to a slice" when none)
+// sliceOf names the slice that a model holds in the plan ("not matched to a slot" when none)
 func sliceOf(plan []PlanRow, model string) string {
 	// Look at the running rows
 	for _, r := range plan {
@@ -612,7 +612,7 @@ func sliceOf(plan []PlanRow, model string) string {
 		}
 	}
 	// No slice holds it
-	return "not matched to a slice"
+	return "not matched to a slot"
 }
 
 // checkUnload runs the checks before an unload (the plan tells which slice the model frees)
@@ -642,7 +642,7 @@ func checkUnload(cfg Config, st State, plan []PlanRow, m Model, holder string) (
 	// Show it
 	add("Memory it frees", fmt.Sprintf("%.1f GiB held now", held), "info")
 	// The slice it frees
-	add("Slice it frees", sliceOf(plan, m.Name), "info")
+	add("Slot it frees", sliceOf(plan, m.Name), "info")
 	// 3. Requests that would be cut off (same numbers as busy in the scripts)
 	run1, wait1 := requestCounts(cfg, m)
 	// Judge them

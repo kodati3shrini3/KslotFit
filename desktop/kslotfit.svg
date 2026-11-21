@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- opti-GPU icon: two gauge arcs (compute purple, memory blue) over three time slices, one active (green); light card with vivid colours -->
+<!-- KslotFit icon: two gauge arcs (compute purple, memory blue) over three time slices, one active (green); light card with vivid colours -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <!-- rounded light square as the icon background, with a thin edge so that it also shows on a light desktop -->
   <rect x="8" y="8" width="240" height="240" rx="44" fill="#f4f8ff" stroke="#b9c7dc" stroke-width="3"/>

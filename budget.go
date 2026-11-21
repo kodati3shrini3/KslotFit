@@ -1,10 +1,10 @@
-// Step G-3.2 (rewritten in G-3.6b, G-10.1): optiGPU budget calculation
+// Step G-3.2 (rewritten in G-3.6b, G-10.1): kslotfit budget calculation
 // Simple description: works out how many GPU time-slices (slots) fit in memory
 // while the machine stays in the green zone. Every workload has its own size:
 // running ones as measured, planned ones as typed, and the last slot is what is left.
 // This file only does arithmetic. It reads nothing and changes nothing.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -81,7 +81,7 @@ type BudgetResult struct {
 	FreeGiB        float64   // memory for new pods: the smaller of the two rooms
 	ExtraPods      int       // number of extra slots that fit into the free memory (planned workloads that fit, plus the remainder slot)
 	FitTotal       int       // slots in use plus the extra pods that fit (memory limit)
-	Proposed       int       // FitTotal capped at the user's ceiling, or at HardMax when the ceiling is automatic (what optiGPU proposes)
+	Proposed       int       // FitTotal capped at the user's ceiling, or at HardMax when the ceiling is automatic (what kslotfit proposes)
 	Suggested      int       // FitTotal capped at HardMax: the calculated ceiling
 	Auto           bool      // true when the ceiling is automatic (no number typed by the user)
 	RemainderGiB   float64   // size of the last slot: what is left after the plan, margin taken off (0 when too small)

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# smoke.sh - quick "is opti-GPU alive and sane" check on the DGX
+# smoke.sh - quick "is KslotFit alive and sane" check on the DGX
 # Read-only by default: it only runs read-only commands and reads the answers of the window.
 # Option --allow-model-change also loads and unloads the smallest stopped vLLM model (a REAL change, asks first).
-# Needs: the window running (sudo /usr/local/bin/optiGPU gui), curl and python3.
-# Environment: OPTIGPU_URL, OPTIGPU_BIN, OPTIGPU_SKIP_CLI=1 (skip the command-line checks), POLL_SECONDS (default 5).
+# Needs: the window running (sudo /usr/local/bin/kslotfit gui), curl and python3.
+# Environment: KSLOTFIT_URL, KSLOTFIT_BIN, KSLOTFIT_SKIP_CLI=1 (skip the command-line checks), POLL_SECONDS (default 5).
 # Exit code: 0 all passed, 1 a check failed, 2 the window is not running.
 set -u
 # Folder of this script, so that it works from any current folder
@@ -29,18 +29,18 @@ done
 # ---------- 1. the program on the command line ----------
 section "1. Program on the command line"
 # Skipped when asked, for example on a machine without the installed program
-if [ "${OPTIGPU_SKIP_CLI:-0}" = "1" ]; then
+if [ "${KSLOTFIT_SKIP_CLI:-0}" = "1" ]; then
   # Say so
-  skip "command-line checks (OPTIGPU_SKIP_CLI=1)"
+  skip "command-line checks (KSLOTFIT_SKIP_CLI=1)"
 # The program must be there
-elif [ ! -x "$OPTIGPU_BIN" ]; then
+elif [ ! -x "$KSLOTFIT_BIN" ]; then
   # Without it nothing else of this section can run
-  fail "program not found or not executable: $OPTIGPU_BIN"
+  fail "program not found or not executable: $KSLOTFIT_BIN"
 else
   # Ask for the version
-  VER_TEXT="$("$OPTIGPU_BIN" version 2>&1)"
-  # The text must look like: opti-GPU 0.1.0-dev
-  if printf '%s' "$VER_TEXT" | grep -Eq '^opti-GPU [0-9]+\.[0-9]+'; then
+  VER_TEXT="$("$KSLOTFIT_BIN" version 2>&1)"
+  # The text must look like: KslotFit 0.1.0-dev
+  if printf '%s' "$VER_TEXT" | grep -Eq '^KslotFit [0-9]+\.[0-9]+'; then
     # Passed
     pass "version prints: $VER_TEXT"
   else
@@ -48,7 +48,7 @@ else
     fail "version text looks wrong: $VER_TEXT"
   fi
   # The read-only checklist; exit code 0 means every check passed
-  "$OPTIGPU_BIN" preflight > "$WORK/preflight.txt" 2>&1
+  "$KSLOTFIT_BIN" preflight > "$WORK/preflight.txt" 2>&1
   # Remember the exit code
   PF=$?
   # The window itself holds the GUI port, so that one line may fail while the window runs: count the other failed lines
@@ -65,7 +65,7 @@ else
     fail "preflight exit $PF (2 = a check refused)"; sed 's/^/        /' "$WORK/preflight.txt"
   fi
   # The read-only report: 0 fine, 2 = the budget refuses (for example over-committed), other = error
-  "$OPTIGPU_BIN" report > "$WORK/report.txt" 2>&1
+  "$KSLOTFIT_BIN" report > "$WORK/report.txt" 2>&1
   # Remember the exit code
   RP=$?
   # Judge it
@@ -86,12 +86,12 @@ section "2. Window"
 # Stops with a clear message when the window is not running
 need_window
 # The page names the product
-if grep -q 'opti-GPU' "$WORK/index.html"; then
+if grep -q 'KslotFit' "$WORK/index.html"; then
   # Passed
-  pass "start page loads and names opti-GPU"
+  pass "start page loads and names KslotFit"
 else
   # Failed
-  fail "start page does not contain opti-GPU"
+  fail "start page does not contain KslotFit"
 fi
 # The secret must be a real value, not the unfilled placeholder
 if [ "${#TOKEN}" -ge 16 ] && [ "$TOKEN" != "{{TOKEN}}" ]; then
@@ -111,9 +111,9 @@ expect_code "state answers" "$CODE" 200
 # The answer has no error text
 check_py "state has no error" "$WORK/state.json" 'd["error"] == ""'
 # The window and the program must be the same version
-if [ "${OPTIGPU_SKIP_CLI:-0}" != "1" ] && [ -x "$OPTIGPU_BIN" ]; then
+if [ "${KSLOTFIT_SKIP_CLI:-0}" != "1" ] && [ -x "$KSLOTFIT_BIN" ]; then
   # Compare with the installed program (the window may be an older run if they differ)
-  check_py "window version equals the installed program ($VER_TEXT)" "$WORK/state.json" '"opti-GPU " + d["version"] == "'"$VER_TEXT"'"'
+  check_py "window version equals the installed program ($VER_TEXT)" "$WORK/state.json" '"KslotFit " + d["version"] == "'"$VER_TEXT"'"'
 else
   # Only look that a version is there
   check_py "window reports a version" "$WORK/state.json" 'len(d["version"]) > 0'
@@ -271,10 +271,10 @@ for m in sorted([m for m in d["models"] or [] if m["state"] == "stopped"], key=l
     # Say so
     skip "no stopped model passes its load check"
   else
-    # This changes the machine: ask first (OPTIGPU_CONFIRM=load-test answers for an unattended run)
+    # This changes the machine: ask first (KSLOTFIT_CONFIRM=load-test answers for an unattended run)
     echo "  This will LOAD and then UNLOAD the vLLM model '$CANDIDATE' on this machine."
     # Read the answer
-    ANSWER="${OPTIGPU_CONFIRM:-}"
+    ANSWER="${KSLOTFIT_CONFIRM:-}"
     # Ask only when no answer was given in advance
     if [ -z "$ANSWER" ]; then
       # Prompt

@@ -1,9 +1,9 @@
 // Step G-6.1: desktop icon, menu entry and launcher as part of the install
-// Simple description: the install also places the opti-GPU icon, its menu entry and
+// Simple description: the install also places the KslotFit icon, its menu entry and
 // a launcher, and puts the icon on the desktop of the user who started it with sudo.
 // Uninstall removes them again. None of this touches the cluster.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -20,7 +20,7 @@ import (
 
 // desktopFiles holds the icon, the menu entry and the launcher, stored inside the program
 //
-//go:embed desktop/optiGpu.svg desktop/optiGpu.desktop desktop/optiGpuLauncher.sh
+//go:embed desktop/kslotfit.svg desktop/kslotfit.desktop desktop/kslotfit-launcher.sh
 var desktopFiles embed.FS
 
 // iconDir and menuDir are the system folders for icons and menu entries; tests replace them
@@ -37,7 +37,7 @@ type desktopUser struct {
 	GID  int    // group id
 }
 
-// lookupDesktopUser finds the person who started opti-GPU with sudo; tests replace it
+// lookupDesktopUser finds the person who started KslotFit with sudo; tests replace it
 var lookupDesktopUser = realLookupDesktopUser
 
 // trustDesktopIcon lets the desktop launch the icon without asking; tests replace it
@@ -94,13 +94,13 @@ func realRefreshIconCaches() {
 // launcherPath is where the launcher goes: next to the installed program
 func launcherPath() string {
 	// Same folder as the program
-	return filepath.Join(filepath.Dir(installBinPath), "optiGpuLauncher.sh")
+	return filepath.Join(filepath.Dir(installBinPath), "kslotfit-launcher.sh")
 }
 
 // desktopIconPath is the place of the icon on the desktop of that user
 func desktopIconPath(u desktopUser) string {
 	// The Desktop folder in the home folder
-	return filepath.Join(u.Home, "Desktop", "optiGpu.desktop")
+	return filepath.Join(u.Home, "Desktop", "kslotfit.desktop")
 }
 
 // writeEmbedded writes one embedded file with the placeholders filled in, in one step
@@ -158,9 +158,9 @@ func installDesktop(cfg Config) []string {
 		name, dest, what string
 		mode             os.FileMode
 	}{
-		{"optiGpuLauncher.sh", launcherPath(), "launcher ready", 0o755},                           // the script that starts the window
-		{"optiGpu.svg", filepath.Join(iconDir, "optiGpu.svg"), "icon ready", 0o644},               // the icon
-		{"optiGpu.desktop", filepath.Join(menuDir, "optiGpu.desktop"), "menu entry ready", 0o644}, // the application menu entry
+		{"kslotfit-launcher.sh", launcherPath(), "launcher ready", 0o755},                           // the script that starts the window
+		{"kslotfit.svg", filepath.Join(iconDir, "kslotfit.svg"), "icon ready", 0o644},               // the icon
+		{"kslotfit.desktop", filepath.Join(menuDir, "kslotfit.desktop"), "menu entry ready", 0o644}, // the application menu entry
 	} {
 		// Write it
 		if err := writeEmbedded(f.name, f.dest, f.mode, repl); err != nil {
@@ -188,7 +188,7 @@ func installDesktop(cfg Config) []string {
 	// Write the desktop icon
 	dest := desktopIconPath(u)
 	// The icon is an executable text file
-	if err := writeEmbedded("optiGpu.desktop", dest, 0o755, repl); err != nil {
+	if err := writeEmbedded("kslotfit.desktop", dest, 0o755, repl); err != nil {
 		// A problem is only a warning
 		return append(done, "warning: cannot write the desktop icon "+dest+": "+err.Error())
 	}
@@ -211,7 +211,7 @@ func installDesktop(cfg Config) []string {
 // desktopFilesToRemove lists what installDesktop placed, for uninstall
 func desktopFilesToRemove() []string {
 	// The system files
-	list := []string{launcherPath(), filepath.Join(iconDir, "optiGpu.svg"), filepath.Join(menuDir, "optiGpu.desktop")}
+	list := []string{launcherPath(), filepath.Join(iconDir, "kslotfit.svg"), filepath.Join(menuDir, "kslotfit.desktop")}
 	// The desktop icon of the person who used sudo, when there is one
 	if u, err := lookupDesktopUser(); err == nil {
 		// Add it

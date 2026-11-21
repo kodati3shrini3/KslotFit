@@ -72,7 +72,7 @@ func TestInstallPlacesDesktopFiles(t *testing.T) {
 	// The files that must exist: launcher (executable), icon, menu entry, desktop icon (executable)
 	launcher := launcherPath()
 	// The four places
-	for path, mode := range map[string]os.FileMode{launcher: 0o755, filepath.Join(iconDir, "optiGpu.svg"): 0o644, filepath.Join(menuDir, "optiGpu.desktop"): 0o644, filepath.Join(f.home, "Desktop", "optiGpu.desktop"): 0o755} {
+	for path, mode := range map[string]os.FileMode{launcher: 0o755, filepath.Join(iconDir, "kslotfit.svg"): 0o644, filepath.Join(menuDir, "kslotfit.desktop"): 0o644, filepath.Join(f.home, "Desktop", "kslotfit.desktop"): 0o755} {
 		// Read the file
 		st, err := os.Stat(path)
 		// It must exist with the right permissions
@@ -89,7 +89,7 @@ func TestInstallPlacesDesktopFiles(t *testing.T) {
 		}
 	}
 	// The desktop icon starts the launcher that was installed
-	if data, _ := os.ReadFile(filepath.Join(f.home, "Desktop", "optiGpu.desktop")); !strings.Contains(string(data), "Exec="+launcher+"\n") || !strings.Contains(string(data), "Terminal=true") {
+	if data, _ := os.ReadFile(filepath.Join(f.home, "Desktop", "kslotfit.desktop")); !strings.Contains(string(data), "Exec="+launcher+"\n") || !strings.Contains(string(data), "Terminal=true") {
 		// Report the problem
 		t.Fatalf("desktop icon does not start the launcher:\n%s", data)
 	}
@@ -129,12 +129,12 @@ func TestInstallWithoutSudoUserStillWorks(t *testing.T) {
 		t.Fatalf("install failed: %v", err)
 	}
 	// The menu entry exists, the desktop icon does not
-	if _, err := os.Stat(filepath.Join(menuDir, "optiGpu.desktop")); err != nil {
+	if _, err := os.Stat(filepath.Join(menuDir, "kslotfit.desktop")); err != nil {
 		// Report the problem
 		t.Fatalf("menu entry missing: %v", err)
 	}
 	// No desktop icon
-	if _, err := os.Stat(filepath.Join(f.home, "Desktop", "optiGpu.desktop")); err == nil {
+	if _, err := os.Stat(filepath.Join(f.home, "Desktop", "kslotfit.desktop")); err == nil {
 		// Report the problem
 		t.Fatal("desktop icon must not exist without a sudo user")
 	}
@@ -198,7 +198,7 @@ func TestUninstallRemovesDesktopFiles(t *testing.T) {
 		t.Fatalf("uninstall code %d\n%s", code, out.String())
 	}
 	// Nothing may be left
-	for _, p := range []string{launcherPath(), filepath.Join(iconDir, "optiGpu.svg"), filepath.Join(menuDir, "optiGpu.desktop"), filepath.Join(f.home, "Desktop", "optiGpu.desktop"), installBinPath, s.configPath} {
+	for _, p := range []string{launcherPath(), filepath.Join(iconDir, "kslotfit.svg"), filepath.Join(menuDir, "kslotfit.desktop"), filepath.Join(f.home, "Desktop", "kslotfit.desktop"), installBinPath, s.configPath} {
 		// A leftover is wrong
 		if _, err := os.Stat(p); err == nil {
 			// Report the problem

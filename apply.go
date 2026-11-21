@@ -1,9 +1,9 @@
-// Step G-3.5 (updated in G-3.9): optiGPU apply mode, backup and automatic rollback
+// Step G-3.5 (updated in G-3.9): kslotfit apply mode, backup and automatic rollback
 // Simple description: the only file that changes the cluster. It backs up the
 // ConfigMap, changes only the replicas number, restarts the device plugin,
 // checks the result and undoes everything by itself when a check fails.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -21,7 +21,7 @@ import (
 	"time"          // time stamps log lines and waits between checks
 )
 
-// isRoot tells whether optiGPU runs as root; tests replace it
+// isRoot tells whether kslotfit runs as root; tests replace it
 var isRoot = func() bool { return os.Geteuid() == 0 }
 
 // pollInterval is the pause between two checks while waiting; tests shorten it
@@ -335,7 +335,7 @@ func changeAndVerify(cfg Config, text string, want int, before []GpuPod, log *Lo
 	return checkPods(cfg, before)
 }
 
-// lock makes sure only one optiGPU changes the cluster at a time
+// lock makes sure only one kslotfit changes the cluster at a time
 func lock(cfg Config) (func(), error) {
 	// Create the backup folder first because the lock file lives there
 	if err := os.MkdirAll(cfg.BackupDir, 0o700); err != nil {
@@ -343,12 +343,12 @@ func lock(cfg Config) (func(), error) {
 		return nil, fmt.Errorf("cannot create backup folder: %w", err)
 	}
 	// Name the lock file
-	path := filepath.Join(cfg.BackupDir, "optiGPU.lock")
+	path := filepath.Join(cfg.BackupDir, "kslotfit.lock")
 	// Try twice: the second try follows the removal of a stale lock file
 	for try := 0; try < 2; try++ {
 		// Create the file only when it does not exist yet
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		// A new file means this optiGPU owns the lock
+		// A new file means this kslotfit owns the lock
 		if err == nil {
 			// Write the process number so that others can tell whether this lock is alive
 			fmt.Fprintf(f, "%d\n", os.Getpid())
@@ -360,16 +360,16 @@ func lock(cfg Config) (func(), error) {
 		// The file exists: a live owner means another change is running
 		if !lockIsStale(path) {
 			// Explain what is going on
-			return nil, fmt.Errorf("another opti-GPU change is running (lock file %s)", path)
+			return nil, fmt.Errorf("another KslotFit change is running (lock file %s)", path)
 		}
-		// A lock left by a stopped or killed optiGPU is removed and the loop tries again
+		// A lock left by a stopped or killed kslotfit is removed and the loop tries again
 		os.Remove(path)
 	}
 	// Both tries failed
 	return nil, errors.New("cannot take the lock file " + path)
 }
 
-// lockIsStale tells whether the owner of a lock file is gone (killed, stopped or an older optiGPU)
+// lockIsStale tells whether the owner of a lock file is gone (killed, stopped or an older kslotfit)
 func lockIsStale(path string) bool {
 	// Read the file
 	data, err := os.ReadFile(path)
@@ -380,7 +380,7 @@ func lockIsStale(path string) bool {
 	}
 	// The file holds the process number of its owner
 	pid, perr := strconv.Atoi(strings.TrimSpace(string(data)))
-	// No process number (lock of an older optiGPU): stale once it is older than a minute
+	// No process number (lock of an older kslotfit): stale once it is older than a minute
 	if perr != nil {
 		// Look at the age of the file
 		info, serr := os.Stat(path)

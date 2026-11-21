@@ -1,9 +1,9 @@
-// Step G-3.3 (updated in G-3.6): optiGPU command line entry point
+// Step G-3.3 (updated in G-3.6): kslotfit command line entry point
 // Simple description: reads the command the user typed and starts the matching part.
 // Read-only commands: report, preflight, version, help. Window: gui.
 // Changing commands: install, uninstall, apply, rollback.
 
-// Package main holds the whole optiGPU tool in one package (KISS)
+// Package main holds the whole kslotfit tool in one package (KISS)
 package main
 
 // Import the standard library packages used in this file
@@ -13,7 +13,7 @@ import (
 	"os"   // os gives the typed command and sets the exit code
 )
 
-// version is the optiGPU version shown by the version command
+// version is the kslotfit version shown by the version command
 const version = "0.1.0-dev"
 
 // Exit codes agreed in the design
@@ -28,11 +28,11 @@ const (
 // usage prints the short help text
 func usage() {
 	// Print the name and the available commands
-	fmt.Println("opti-GPU " + version + " - sets GPU time-slices from real memory capacity")
+	fmt.Println("KslotFit " + version + " - sets GPU time-slices from real memory capacity")
 	// Print an empty line
 	fmt.Println()
 	// Print how to call the tool
-	fmt.Println("Usage: optiGPU <command> [--config FILE]")
+	fmt.Println("Usage: kslotfit <command> [--config FILE]")
 	// Print an empty line
 	fmt.Println()
 	// Describe the report command
@@ -40,9 +40,9 @@ func usage() {
 	// Describe the optional wanted value of the report
 	fmt.Println("              add --replicas N to check a wanted number of slots")
 	// Describe the preflight command
-	fmt.Println("  preflight   checklist: can this machine use opti-GPU safely (read-only)")
+	fmt.Println("  preflight   checklist: can this machine use KslotFit safely (read-only)")
 	// Describe the gui command
-	fmt.Println("  gui         opens the opti-GPU window in the browser (local only); sudo is needed to install or apply there")
+	fmt.Println("  gui         opens the KslotFit window in the browser (local only); sudo is needed to install or apply there")
 	// Describe the install command
 	fmt.Println("  install     shows the prerequisites, asks you to type install, then creates settings and folders (needs sudo)")
 	// Describe the uninstall command
@@ -76,7 +76,7 @@ func realMain(args []string) int {
 	// Prepare the option reader for the options after the command
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	// Define the --config option with the default settings path
-	configPath := fs.String("config", defaultConfigPath, "path of the opti-GPU settings file")
+	configPath := fs.String("config", defaultConfigPath, "path of the KslotFit settings file")
 	// Define the --replicas option for a wanted number of slots (0 means "use the proposal")
 	wanted := fs.Int("replicas", 0, "wanted number of slots to check")
 	// Define the --confirm option; without it apply and rollback change nothing
@@ -95,7 +95,7 @@ func realMain(args []string) int {
 	// Print the version
 	case "version":
 		// Show the version text
-		fmt.Println("opti-GPU " + version)
+		fmt.Println("KslotFit " + version)
 		// Nothing went wrong
 		return exitOK
 	// Print the help
@@ -116,7 +116,7 @@ func realMain(args []string) int {
 			return exitError
 		}
 		// Print the title
-		fmt.Println("opti-GPU report (dry-run, changes nothing)")
+		fmt.Println("KslotFit report (dry-run, changes nothing)")
 		// Read the live state
 		st, err := readState(cfg)
 		// A state that cannot be read is a general error
@@ -173,7 +173,7 @@ func realMain(args []string) int {
 		// Without --confirm nothing is changed
 		if !*confirm {
 			// Explain how to really run it
-			fmt.Println(symbolInfo + " " + args[0] + " changes the cluster. Nothing was changed. Run 'optiGPU report' first, then add --confirm.")
+			fmt.Println(symbolInfo + " " + args[0] + " changes the cluster. Nothing was changed. Run 'kslotfit report' first, then add --confirm.")
 			// Report the refusal
 			return exitRefused
 		}
@@ -196,7 +196,7 @@ func realMain(args []string) int {
 			return exitError
 		}
 		// Print the title
-		fmt.Println("opti-GPU preflight (read-only, changes nothing)")
+		fmt.Println("KslotFit preflight (read-only, changes nothing)")
 		// Say which settings are used
 		if fromFile {
 			// Settings came from the file
