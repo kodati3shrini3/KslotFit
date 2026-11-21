@@ -14,6 +14,7 @@ import (
 	"net/http/httptest" // httptest runs the window without a real port
 	"os"                // os checks files
 	"path/filepath"     // filepath builds test paths
+	"reflect"           // reflect looks up the field names that the page reads
 	"regexp"            // regexp finds the picture names in the page
 	"strings"           // strings builds request bodies
 	"testing"           // testing is the Go unit test framework
@@ -395,10 +396,23 @@ func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
 			t.Errorf("the page asks for /assets/%s, which is not served", m[1])
 		}
 	}
-	// The old product name and the old word for a planned size must not be shown any more (the code names kslotfit stay)
+	// The page reads the slot number from the data field Slice of the plan rows (the field keeps its name; only the words the user reads say Slot)
+	if _, ok := reflect.TypeOf(PlanRow{}).FieldByName("Slice"); !ok {
+		t.Fatal("PlanRow has no field Slice any more: the page reads it as r.Slice")
+	}
+	// A page that reads r.Slot instead finds nothing and shows every slot as "Extra"
+	if regexp.MustCompile(`\.Slot\b`).MatchString(indexHTML) {
+		t.Error("the page reads a field .Slot: the plan rows carry .Slice, so every slot would show as Extra")
+	}
+	// ... and it must really read the number
+	if !strings.Contains(indexHTML, "r.Slice") {
+		t.Error("the page never reads r.Slice")
+	}
+	// The old product name and the old word for a planned size must not be shown any more (the old name is written in two parts so that a search for it finds nothing); the data field .Slice is allowed
+	shown := strings.ReplaceAll(indexHTML, ".Slice", "")
 	for _, old := range []string{"opti" + "-GPU", "Slice", "slices ", "slice "} {
-		// Look for it in the page
-		if strings.Contains(indexHTML, old) {
+		// Look for it in the page text
+		if strings.Contains(shown, old) {
 			t.Errorf("the page still contains %q", old)
 		}
 	}
