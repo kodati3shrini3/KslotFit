@@ -32,17 +32,17 @@ header h1.brand { display:flex; align-items:center; gap:10px; }
 header h1.brand img { height:2.3rem; width:auto; display:block; }
 header h1.brand .sub { font-size:0.8rem; font-weight:400; color:var(--muted); }
 header > button { margin-left:10px; }
-/* About button: only the three colours of the KslotFit logo (red #e90c21, yellow #fcb402, navy #01286d) and white; same size as the Close button (same font, padding and border; both are 9.2 text widths wide) */
+/* About button: only the three colours of the KslotFit logo (red #c91525, yellow #f4b400, navy #142c55) and white; same size as the Close button (same font, padding and border; both are 9.2 text widths wide) */
 #aboutbtn, #quitbtn { width:9.2em; box-sizing:border-box; text-align:center; }
-#aboutbtn { position:relative; margin-left:10px; padding:6px 14px; border:1px solid #01286d; border-radius:6px; background:#01286d; color:#fff; font-weight:700; letter-spacing:0.02em; cursor:pointer; overflow:hidden; transition:transform .15s, box-shadow .15s, background .15s, color .15s; }
+#aboutbtn { position:relative; margin-left:10px; padding:6px 14px; border:1px solid #142c55; border-radius:6px; background:#142c55; color:#fff; font-weight:700; letter-spacing:0.02em; cursor:pointer; overflow:hidden; transition:transform .15s, box-shadow .15s, background .15s, color .15s; }
 /* The round yellow "i" badge on the left */
-#aboutbtn::before { content:"i"; position:absolute; left:7px; top:50%; transform:translateY(-50%); width:1.35em; height:1.35em; border-radius:50%; background:#fcb402; color:#01286d; font:italic 800 1em/1.35em Georgia, serif; text-align:center; transition:background .15s, color .15s; }
+#aboutbtn::before { content:"i"; position:absolute; left:7px; top:50%; transform:translateY(-50%); width:1.35em; height:1.35em; border-radius:50%; background:#f4b400; color:#142c55; font:italic 800 1em/1.35em Georgia, serif; text-align:center; transition:background .15s, color .15s; }
 /* The slim red and yellow stripe along the bottom edge, like the K and the s of the logo */
-#aboutbtn::after { content:""; position:absolute; left:0; right:0; bottom:0; height:2px; background:linear-gradient(90deg, #e90c21 50%, #fcb402 50%); }
+#aboutbtn::after { content:""; position:absolute; left:0; right:0; bottom:0; height:2px; background:linear-gradient(90deg, #c91525 50%, #f4b400 50%); }
 /* Hover and keyboard focus: the button turns yellow with navy text and lifts a little; the badge turns navy */
-#aboutbtn:hover, #aboutbtn:focus-visible { background:#fcb402; color:#01286d; transform:translateY(-1px); box-shadow:0 4px 10px rgba(1,40,109,.35); }
-#aboutbtn:hover::before, #aboutbtn:focus-visible::before { background:#01286d; color:#fff; }
-#aboutbtn:focus-visible { outline:3px solid #01286d; outline-offset:2px; }
+#aboutbtn:hover, #aboutbtn:focus-visible { background:#f4b400; color:#142c55; transform:translateY(-1px); box-shadow:0 4px 10px rgba(20,44,85,.35); }
+#aboutbtn:hover::before, #aboutbtn:focus-visible::before { background:#142c55; color:#fff; }
+#aboutbtn:focus-visible { outline:3px solid #142c55; outline-offset:2px; }
 #aboutbtn:active { transform:translateY(1px); box-shadow:none; }
 /* Small status labels */
 .badge { font-size:0.8rem; padding:2px 8px; border-radius:10px; border:1px solid var(--line); color:var(--muted); }
