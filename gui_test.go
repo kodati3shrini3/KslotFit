@@ -383,7 +383,7 @@ func TestWindowServesItsLogos(t *testing.T) {
 // TestPageNamesKslotFitAndUsesSlots proves the page shows the product logo, the About box with the maker's logo, every picture it asks for exists, and the old words are gone
 func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
 	// The title and the logos the page must carry
-	for _, want := range []string{"<title>KslotFit: GPU slots for K3s pods</title>", `src="/assets/kslotfit-logo.png"`, `id="aboutdlg"`, `src="/assets/termgate-logo.png"`, `href="/assets/favicon.png"`, "#aboutbtn", "#e90c21", "#fcb402", "#01286d"} {
+	for _, want := range []string{"<title>KslotFit: GPU slots for K3s pods</title>", `src="/assets/kslotfit-logo.png"`, `id="aboutdlg"`, `src="/assets/termgate-logo.png"`, `href="/assets/favicon.png"`, "#aboutbtn", "#c91525", "#f4b400", "#142c55"} {
 		// Look for it in the page
 		if !strings.Contains(indexHTML, want) {
 			t.Errorf("the page lacks %s", want)
