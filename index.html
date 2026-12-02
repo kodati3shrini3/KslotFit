@@ -264,7 +264,7 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
     <!-- The slot plan: what each slot is planned for, with the margin -->
     <details id="planbox" open>
       <summary id="plansum">Slot plan (live): what each workload gets, with a margin</summary>
-      <table id="plan"><thead><tr><th>Slot</th><th>Workload</th><th>Planned size</th><th>Measured now</th><th>Memory kept for it</th><th>Result</th><th>Installed models that fit this slot</th><th>Action</th></tr></thead><tbody id="planrows"></tbody></table>
+      <table id="plan"><thead><tr><th>Slot</th><th>Workload</th><th>Planned size</th><th>Measured now</th><th>Memory held for it</th><th>Result</th><th>Models you can load here</th><th>Action</th></tr></thead><tbody id="planrows"></tbody></table>
       <div id="plannotes" style="margin-top:8px"></div>
       <div style="margin-top:8px"><button id="fillplan" type="button">Fill sizes from running workloads</button> <span id="planmsg" style="color:var(--muted);font-size:0.8rem"></span></div>
     </details>
@@ -841,13 +841,13 @@ function drawPlan(a) {
   // Take the plan rows (empty when nothing is planned)
   const rows = a.budget.Plan || [], body = $("planrows"); body.replaceChildren();
   // The heading names the margin of the settings
-  $("plansum").textContent = "Slot plan (live): what each workload gets, with a " + n1(a.config.marginGiB) + " GiB margin";
+  $("plansum").textContent = "Slot plan (live): the memory each workload gets, plus a " + n1(a.config.marginGiB) + " GiB safety margin on top";
   // Plain advice under the table
   drawPlanNotes(a);
   // One table line per row
   rows.forEach(r => {
     // The slot number is its place in the size order (largest first, the rest included); a workload that no slot holds is "extra"
-    const slot = r.Slice > 0 ? "Slot " + r.Slice + (r.Rest ? " (the rest)" : "") : "extra";
+    const slot = r.Slice > 0 ? "Slot " + r.Slice + (r.Rest ? " (the rest)" : "") : "Extra";
     // The name by kind
     const who = r.Kind === "running" ? r.Name + " (running)" : r.Kind === "planned" ? "planned workload" : "the rest (remainder)";
     // Planned size and measured memory, with dashes when not known
@@ -862,26 +862,60 @@ function drawPlan(a) {
     const si = slotInfo(a).find(x => x.row === r), fit = el("td"), act = el("td"); if (si && boxKind(si)) tr.className = "box" + boxKind(si); if (si) { const ft = fitText(si); fit.append(ft); const bt = slotButton(a, si); if (bt) act.append(bt); } else fit.textContent = "\u2013";
     tr.append(fit, act); body.append(tr);
   });
+  // One "No slot" line per stopped model that no slot can hold: what it means, and what to do
+  const tooBig = noSlotModels(a); tooBig.forEach(m => body.append(noSlotRow(a, m)));
   // No rows at all: say why the table is empty
-  if (!rows.length) { const tr = el("tr"); tr.append(el("td", "", "No workload fits and nothing is running.")); tr.firstChild.colSpan = 8; body.append(tr); }
+  if (!rows.length && !tooBig.length) { const tr = el("tr"); tr.append(el("td", "", "No workload fits and nothing is running.")); tr.firstChild.colSpan = 8; body.append(tr); }
 }
-// Two kinds of plain advice under the slot plan: a stopped model that fits no slot, and a stopped model that fits several slots
+// The stopped models that no slot of the plan can hold (their size is above every slot)
+function noSlotModels(a) {
+  // A slot holds a model when it is a numbered slot that no workload runs in and its size is at least the model's need
+  const slots = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.Slice > 0);
+  return (a.models || []).filter(m => m.state === "stopped" && m.needGiB > 0 && !slots.some(r => r.PlannedGiB >= m.needGiB - 1e-9));
+}
+// The button that opens Settings at the slot sizes (the red pen there unlocks the boxes)
+function openSlotSizes() {
+  // Switch to the Settings tab, then bring the slot-size boxes into view
+  document.querySelector('nav button[data-tab="settings"]').click();
+  setTimeout(() => { const inp = document.querySelector('#setform input[data-key="plannedGiB"]'), row = inp && inp.closest(".setrow"); if (row) row.scrollIntoView({ block: "center" }); }, 50);
+}
+// One "No slot" table line for a model that no slot holds: what it means first, then what to do
+function noSlotRow(a, m) {
+  // The numbers used in the text: the biggest slot, the free memory, the margin and what the model asks from the free memory
+  const c = a.config, b = a.budget, big = (b.Plan || []).filter(r => r.Kind !== "running" && r.Slice > 0).reduce((x, r) => Math.max(x, r.PlannedGiB), 0), margin = c.marginGiB || 0, ask = m.needGiB + margin, free = Math.max(0, b.FreeGiB), canRun = ask <= free + 1e-9;
+  // The explanation cell
+  const why = el("td"), line = (label, text) => { const d = el("div"); d.append(el("b", "", label + " "), text); d.style.marginBottom = "3px"; return d; };
+  // What is going on (the same for both cases)
+  why.append(line("What this means:", m.name + " needs " + n1(m.needGiB) + " GiB, and every slot is smaller" + (big > 0 ? " (the biggest is " + n1(big) + " GiB)" : "") + ". The plan has no slot for it."));
+  if (canRun) {
+    // It can still be loaded: it runs in a slot called Extra, outside the plan
+    why.append(line("If you load it now:", "it still works. It runs in its own slot called Extra, and " + n1(free) + " GiB are free, enough for " + n1(ask) + " GiB (its need plus the margin). The plan does not reserve room for Extra, so it can take memory that other slots were planned to get."));
+    why.append(line("To keep it inside the plan:", "make one slot at least " + n1(m.needGiB) + " GiB in Settings."));
+  } else {
+    // It cannot be loaded at all now: name the limit that decides, and the ways out
+    const stricter = b.RoomGreenGiB <= b.RoomReserveGiB ? "the green zone limit (greenPercent " + c.greenPercent + "%)" : "the memory reserve (reserveGiB " + c.reserveGiB + " GiB)";
+    why.append(line("It cannot be loaded now:", "it needs " + n1(ask) + " GiB (its need plus the margin) but only " + n1(free) + " GiB are free. Making a slot bigger does not help; the limit is " + stricter + "."));
+    why.append(line("Your options:", "(1) unload a running model to free memory; (2) in Settings, " + (b.RoomGreenGiB <= b.RoomReserveGiB ? "raise greenPercent" : "lower reserveGiB") + ", which leaves less spare memory for the system; (3) use a smaller model. Afterwards, make one slot at least " + n1(m.needGiB) + " GiB."));
+  }
+  // The button
+  const act = el("td"), bt = el("button", "plain", "Open slot sizes"); bt.type = "button"; bt.style.cssText = "padding:2px 10px;font-size:0.8rem"; bt.title = "Opens Settings at the slot sizes. Click the red pen there to edit them."; bt.onclick = openSlotSizes; act.append(bt);
+  // The line: slot "No slot", the model, dashes for sizes that do not exist, what it asks, the result
+  const tr = el("tr"); tr.className = "noslot"; tr.style.background = "#fdf6e7";
+  ["No slot", m.name + " (stopped)", "–", "–", n1(ask) + " GiB (incl. " + n1(margin) + " margin)", "no slot is big enough"].forEach(v => tr.append(el("td", "", v)));
+  tr.append(why, act); return tr;
+}
+// Plain advice under the slot plan: a stopped model that fits several slots (a model that fits none has its own "No slot" line)
 function drawPlanNotes(a) {
   // Clear the box
   const box = $("plannotes"); box.replaceChildren();
   // The stopped models with a known need, and the slots that are not held by a running workload
-  const ms = (a.models || []).filter(m => m.state === "stopped" && m.needGiB > 0), free = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB > 0), info = slotInfo(a);
+  const ms = (a.models || []).filter(m => m.state === "stopped" && m.needGiB > 0), info = slotInfo(a);
   // One line per model
   ms.forEach(m => {
     // The slots (by number) whose size holds the model, free or not
     const holds = (a.budget.Plan || []).filter(r => r.Kind !== "running" && r.PlannedGiB >= m.needGiB - 1e-9 && r.Slice > 0), line = el("div", "msg");
-    // Fits no slot: say how big a slot must be
-    if (!holds.length) {
-      // The biggest free slot, when there is one
-      const big = free.reduce((x, r) => Math.max(x, r.PlannedGiB), 0);
-      line.className = "msg warn"; line.textContent = m.name + " needs " + n1(m.needGiB) + " GiB and fits no free slot" + (big > 0 ? " (the biggest is " + n1(big) + " GiB)" : "") + ". To load it, make one slot at least " + n1(m.needGiB) + " GiB in Settings.";
-      box.append(line); return;
-    }
+    // Fits no slot: it has its own "No slot" line in the table, so nothing is said here
+    if (!holds.length) return;
     // Fits several slots: say so, and what happens when it runs
     const names = holds.map(r => "Slot " + r.Slice + (r.Kind === "remainder" ? " (the rest)" : ""));
     if (holds.length > 1 && info.some(si => si.fits.includes(m))) {
