@@ -571,7 +571,7 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 		add("A planned slot holds it", fmt.Sprintf("%s, %.1f GiB (the smallest free slot that holds it)", label, box), "ok")
 	} else if m.NeedGiB > 0 {
 		// No box: only a hint, the memory checks decide
-		add("A planned slot holds it", "no free planned slot is big enough (see Slot plan)", "warn")
+		add("A planned slot holds it", "no slot is big enough. The model would run in a slot called Extra, outside your plan. It still works when the memory checks pass. To keep it inside the plan, make one slot at least that big (see the No slot line in the Slot plan)", "warn")
 	}
 	// 7. Compute is shared
 	if n := len(runningPods(st)); n > 0 {

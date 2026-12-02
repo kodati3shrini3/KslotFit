@@ -369,7 +369,7 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 			// Say so when sizes were typed
 			if len(in.Planned) > 0 {
 				// The plan is too small for this workload
-				row.Note = "bigger than every free planned size"
+				row.Note = "no slot is big enough: runs as Extra"
 			}
 		}
 		// The headroom comes out of the free memory
