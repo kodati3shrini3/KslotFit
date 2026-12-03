@@ -417,3 +417,32 @@ func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
 		}
 	}
 }
+
+// TestHelpPageIsServed proves the Help page is served to this machine only, carries no page secret, holds all twelve topics, and is linked from the window
+func TestHelpPageIsServed(t *testing.T) {
+	// A window on a pretend cluster
+	_, h := newTestServer(t, &fakeCluster{})
+	// Ask for the Help page
+	w := get(h, "/help", "127.0.0.1:8762")
+	// It must be a web page that is never kept by the browser
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("code %d, type %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	// It must hold the twelve numbered topics and no secret
+	body := w.Body.String()
+	if n := len(regexp.MustCompile(`title: "\d+\. `).FindAllString(body, -1)); n != 12 {
+		t.Errorf("topics: %d, want 12", n)
+	}
+	// The page secret and its placeholder never belong on the Help page
+	if strings.Contains(body, "TOKEN") || strings.Contains(body, "secret") {
+		t.Error("the Help page must not carry the page secret")
+	}
+	// A request that does not name this machine is refused, like every other address
+	if w := get(h, "/help", "evil.example.com"); w.Code != http.StatusForbidden {
+		t.Errorf("foreign host got code %d, want 403", w.Code)
+	}
+	// The window page links to it with a Help button
+	if i := get(h, "/", "127.0.0.1:8762").Body.String(); !strings.Contains(i, `id="helpbtn"`) || !strings.Contains(i, `"/help"`) {
+		t.Error("the window has no Help button")
+	}
+}

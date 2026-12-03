@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<!-- KslotFit Help: one topic per task, in the order a user meets them; each topic opens a swimlane diagram of what happens, step by step -->
+<!-- Simple description: plain HTML and JavaScript, no framework; the diagrams are drawn from the table of topics at the bottom of this file -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KslotFit Help</title>
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Colours and fonts (the same as the KslotFit window) */
+:root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --text:#2b3542; --muted:#66717f; --blue:#3b6bc0; --band:#e7eef9; --navy:#142c55; --green:#3e8f5f; --amber:#b7791f; }
+/* Base text size */
+html { font-size:15px; }
+/* Page look */
+body { margin:0; font:1rem/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+/* The white card that holds the whole help */
+main { max-width:68rem; margin:20px auto; padding:18px 24px 24px; background:var(--card); border:1px solid var(--line); border-radius:8px; position:relative; }
+/* The logo and the title */
+main img.logo { height:2.3rem; width:auto; display:block; margin-bottom:6px; }
+h1 { font-size:1.4rem; margin:8px 0 4px; }
+.lead { color:var(--muted); font-size:0.85rem; margin:0 0 14px; }
+/* Round back button at the top right */
+#back { position:absolute; right:18px; top:18px; width:2rem; height:2rem; border-radius:50%; border:1px solid var(--muted); background:#fff; cursor:pointer; font-size:1rem; }
+/* One topic: a banded line you click to open */
+details.topic { border-left:3px solid transparent; }
+details.topic:nth-of-type(even) > summary { background:var(--band); }
+details.topic[open] { border-left-color:var(--blue); margin-bottom:10px; }
+details.topic > summary { padding:7px 12px; font-weight:700; cursor:pointer; border-radius:4px; }
+/* The words of a topic: what it is for, and what to do afterwards */
+.intro, .after { font-size:0.85rem; margin:10px 12px; }
+.after { color:var(--muted); }
+.after b { color:var(--text); }
+/* The swimlane: lanes are columns, steps are boxes, arrows join step n to step n+1 */
+.sw { position:relative; margin:8px 12px 12px; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:#fff; }
+.sw .lane { position:absolute; top:0; bottom:0; }
+.sw .lane.odd { background:#f4f6f9; }
+.sw .lane b { display:block; text-align:center; padding-top:12px; font-size:0.95rem; }
+.sw .box { position:absolute; box-sizing:border-box; padding:7px 9px; border:1.5px solid #1d2733; border-radius:8px; background:#fff; font-size:0.82rem; line-height:1.3; text-align:center; }
+.sw svg { position:absolute; left:0; top:0; pointer-events:none; }
+/* Buttons at the bottom */
+.bottom { margin-top:14px; }
+.bottom button { font:inherit; font-size:0.85rem; padding:4px 14px; border:1px solid var(--muted); border-radius:14px; background:#fff; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <!-- Back: closes this tab when KslotFit opened it, otherwise goes to the window -->
+  <button id="back" type="button" title="Back to KslotFit">&#8592;</button>
+  <img class="logo" src="/assets/kslotfit-logo.png" alt="KslotFit">
+  <h1>Help</h1>
+  <p class="lead">Click a topic to open a diagram of what happens, step by step. The topics follow the order in which you use KslotFit: set it up first, then use it every day, then change and undo things.</p>
+  <div id="topics"></div>
+  <div class="bottom"><button id="back2" type="button">Back to KslotFit</button></div>
+</main>
+<script>
+// The lanes (columns) and steps (boxes) of every topic. A step is [lane number counted from 0, text]. Reading order = step order.
+const TOPICS = [
+  { title: "1. Install KslotFit (first time only)",
+    intro: "Installing puts KslotFit in its usual place and writes its settings file. It never changes your K3s cluster or your GPU slots. Only an administrator (sudo) can install. A machine below the minimum requirements is refused.",
+    lanes: ["You", "KslotFit", "This computer"],
+    steps: [
+      [0, "Open the window for the first time: sudo ./kslotfit gui"],
+      [1, "Shows the install dialog: what to know first, then a machine check."],
+      [2, "Answers the machine check. Nothing is changed by checking."],
+      [0, "Read everything, type install and click OK."],
+      [1, "Writes the settings file (only if none exists) and makes the backup and log folders."],
+      [1, "Copies itself to /usr/local/bin and adds the icon and menu entry."],
+      [2, "Now holds the settings file, the folders, the program and the icon."],
+      [0, "From now on open KslotFit with its icon, or: sudo kslotfit gui"]
+    ],
+    after: "<b>Afterwards:</b> the window says installed. Nothing in K3s was touched." },
+  { title: "2. Open the window (every day)",
+    intro: "The window only answers on this computer (127.0.0.1:8762). Without sudo you can look at everything but cannot change anything.",
+    lanes: ["You", "KslotFit", "GPU and K3s"],
+    steps: [
+      [0, "Open the KslotFit icon, or run: sudo kslotfit gui"],
+      [1, "Starts a window that only this computer can reach and opens your browser."],
+      [1, "Every few seconds it asks for memory, slots and running workloads."],
+      [2, "Answers with the live numbers. Asking changes nothing."],
+      [0, "Look at the Performance tab. The badge at the top says whether changes are possible."]
+    ],
+    after: "<b>Afterwards:</b> if the badge says normal user: view only, close the window and open it again with the icon and administrator rights." },
+  { title: "3. Read the Performance tab",
+    intro: "This tab only shows; it changes nothing. Read the six numbered cards from 1 to 6, then the Slot plan table. The red words under each card name the setting behind that number.",
+    lanes: ["You", "KslotFit", "GPU and K3s"],
+    steps: [
+      [1, "Asks for memory in use, the slots and the workloads."],
+      [2, "Answers with the live numbers."],
+      [1, "Works out the free memory: the smaller of the reserve rule and the green zone rule."],
+      [1, "Fills that memory with your planned sizes and draws the Slot plan table."],
+      [0, "Read cards 1 to 6, then the Slot plan. A green row has a model that fits."],
+      [0, "A yellow No slot row means a model is bigger than every slot: see topic 7."]
+    ],
+    after: "<b>Afterwards:</b> if you want other slot sizes, go to topic 4. If you want more slots, go to topic 5." },
+  { title: "4. Plan the slot sizes (Settings)",
+    intro: "Settings say how memory is planned across the slots. Saving settings never touches the cluster. The last slot is always the rest of the free memory and is calculated, never typed.",
+    lanes: ["You", "KslotFit", "Settings file"],
+    steps: [
+      [0, "Open the Settings tab. Fields are locked: click the red pen to edit one."],
+      [0, "Type a size in GiB in each Slot box. Add a split for one more slot."],
+      [1, "Shows the live plan for the sizes you type."],
+      [0, "Click Save settings."],
+      [1, "Lists every change with its impact."],
+      [0, "Read it, type change and click OK."],
+      [2, "KslotFit writes /etc/kslotfit/kslotfit.json. The cluster is not touched."]
+    ],
+    after: "<b>Afterwards:</b> a slot that does not exist yet says no slot yet (Apply adds slots). Settings only plan memory; to change the real number of slots use topic 5." },
+  { title: "5. Change the number of slots (Apply)",
+    intro: "This is the one step that changes the cluster: it sets the number of time-slicing slots and restarts the NVIDIA device plugin. Use a maintenance window. KslotFit saves a backup first and puts it back by itself if a check fails.",
+    lanes: ["You", "KslotFit", "K3s ConfigMap", "NVIDIA device plugin"],
+    steps: [
+      [0, "Step 1: read the risks. There is no memory or fault isolation between slots."],
+      [0, "Step 2: cut the load. Stop the models that use the GPU, or tick that you accept the loss."],
+      [0, "Step 3: choose the number of slots. Keep Rollback rehearsal on for the first change: a real change is refused until one rehearsal has passed."],
+      [0, "Step 4: click Apply, type apply and click Confirm and apply."],
+      [1, "Checks GPU load, memory and disk space for the backup."],
+      [1, "Saves a backup that only root can read, and reads it back."],
+      [2, "Receives the new number of slots."],
+      [3, "Restarts and offers the new slots."],
+      [1, "Checks that the node shows the new number. If a check fails it puts the backup back by itself."],
+      [0, "Step 5: read the result. With rehearsal on, the change is undone on purpose and rollback is proven."]
+    ],
+    after: "<b>Afterwards:</b> run it once more with Rollback rehearsal switched off to keep the new number of slots. Then load your models (topic 6)." },
+  { title: "6. Load a model (Load vLLM)",
+    intro: "Loading starts a model in a free slot. It does the same as the Start vLLM icon. The window stays usable while the model loads, which can take several minutes.",
+    lanes: ["You", "KslotFit", "K3s cluster", "vLLM model"],
+    steps: [
+      [0, "Click Load vLLM in a slot box or in the Models list."],
+      [1, "Checks: the model is stopped, memory it needs, free memory plus margin, green zone after loading, a free slot."],
+      [0, "Read the checks. If one failed, nothing can be done now. Otherwise type load and click OK."],
+      [1, "Starts the model: scales its deployment to 1 and waits up to 15 minutes."],
+      [2, "Starts the pod in a free slot."],
+      [3, "Loads its weights. This takes time."],
+      [1, "Shows loading... and then a green tick: ready."],
+      [0, "Use the model. Its slot now shows it as running."]
+    ],
+    after: "<b>Afterwards:</b> the slot shows the model's name. If the dialog said no slot is big enough, read topic 7 first." },
+  { title: "7. A model that fits no slot (No slot row)",
+    intro: "A stopped model that needs more memory than every slot gets its own yellow No slot row in the Slot plan. The row says what this means and what you can do. It is a message, not an error.",
+    lanes: ["You", "KslotFit", "K3s cluster"],
+    steps: [
+      [1, "Compares what each stopped model needs with the slot sizes."],
+      [1, "A model bigger than every slot gets a No slot row that explains it."],
+      [0, "Choose. A: load it anyway (works while memory is free). B: make a slot big enough."],
+      [2, "A: the model runs in its own slot called Extra, outside your plan."],
+      [0, "B: click Open slot sizes, make one slot at least that big and save (topic 4)."],
+      [1, "If free memory is too small, the row says so and names the limit to change."]
+    ],
+    after: "<b>Good to know:</b> Extra works, but the plan does not reserve room for it, so it can take memory other slots were planned to get." },
+  { title: "8. Unload models (Unload vLLM and Stop vLLM)",
+    intro: "Unloading stops a model and frees its memory and its slot. Unload vLLM does one model; Stop vLLM lists every running model with a tick box (all ticked).",
+    lanes: ["You", "KslotFit", "K3s cluster"],
+    steps: [
+      [0, "Click Unload vLLM in the slot, or Stop vLLM to stop several models."],
+      [1, "Checks the model and warns if requests are being answered right now."],
+      [0, "Read the warning. Type unload and click OK."],
+      [1, "Stops the model: scales its deployment to 0."],
+      [2, "Stops the pod and frees its memory."],
+      [1, "The slot shows free again and its Load button comes back."]
+    ],
+    after: "<b>Afterwards:</b> stopping a model that is answering requests cuts those requests. Wait for the warning to clear when you can." },
+  { title: "9. Undo the last slot change (Rollback)",
+    intro: "Rollback puts back the settings that were saved before the newest change. KslotFit makes that backup itself, before every change.",
+    lanes: ["You", "KslotFit", "K3s ConfigMap", "NVIDIA device plugin"],
+    steps: [
+      [0, "Open the Apply tab, Undo section. It shows the newest backup. Cut the load first, as in Apply step 2."],
+      [0, "Click Rollback, type rollback and click Confirm and roll back."],
+      [1, "Checks that the backup can really be restored."],
+      [2, "Gets the saved text back."],
+      [3, "Restarts with the old number of slots."],
+      [1, "Checks the node again and reports in the result box."]
+    ],
+    after: "<b>Also in a terminal:</b> sudo kslotfit rollback --confirm" },
+  { title: "10. Check from the terminal (read only)",
+    intro: "Two commands show the same checks without the window. They change nothing.",
+    lanes: ["You", "KslotFit"],
+    steps: [
+      [0, "Run: kslotfit preflight (can this machine use KslotFit safely?)"],
+      [1, "Prints a checklist. Nothing is changed."],
+      [0, "Run: kslotfit report (add --replicas N to test a wanted number of slots)"],
+      [1, "Prints memory, slots and the plan. Nothing is changed."]
+    ],
+    after: "<b>Afterwards:</b> a failed line in the checklist says what to fix before you use Apply." },
+  { title: "11. Close KslotFit",
+    intro: "Closing only ends the KslotFit window. Your slots and your models stay exactly as they are, unless you choose to unload models while closing.",
+    lanes: ["You", "KslotFit", "K3s cluster"],
+    steps: [
+      [0, "Click Close KslotFit."],
+      [1, "Asks: leave the models running, or unload some first."],
+      [0, "Leave them running (the default), or choose unload and type unload."],
+      [2, "Only if you chose unload: the chosen models stop."],
+      [1, "Closes its window program."],
+      [0, "Open it again with the icon, or: sudo kslotfit gui"]
+    ],
+    after: "<b>Afterwards:</b> the models keep answering without the window. KslotFit is only needed to look or to change things." },
+  { title: "12. Uninstall",
+    intro: "Uninstall removes KslotFit from this computer. It needs sudo and a second word on the command line, so it cannot happen by accident.",
+    lanes: ["You", "KslotFit", "This computer"],
+    steps: [
+      [0, "In a terminal run: sudo kslotfit uninstall"],
+      [1, "Says what would be removed and removes nothing yet."],
+      [0, "Run it again with --confirm."],
+      [2, "The settings file, the installed program and the icon files are removed. Backups and logs stay."]
+    ],
+    after: "<b>Good to know:</b> uninstall does not change your slots. To go back to the old number of slots, use Rollback first (topic 9)." }
+];
+
+// Draw one swimlane into its box: lanes as columns, each step a box in its lane, an elbow arrow from step n to step n+1
+function drawSwim(host, t) {
+  // Start from an empty box
+  host.replaceChildren();
+  // Lane width follows the width of the box
+  const n = t.lanes.length, W = host.clientWidth, laneW = W / n, headH = 42, gap = 34, ns = "http://www.w3.org/2000/svg";
+  // The lane columns with their names
+  t.lanes.forEach((name, i) => { const d = document.createElement("div"); d.className = "lane" + (i % 2 ? " odd" : ""); d.style.left = i * laneW + "px"; d.style.width = laneW + "px"; const b = document.createElement("b"); b.textContent = name; d.append(b); host.append(d); });
+  // The step boxes (placed later, once their heights are known)
+  const boxes = t.steps.map((s, i) => { const d = document.createElement("div"); d.className = "box"; d.style.width = (laneW - 24) + "px"; d.style.left = s[0] * laneW + 12 + "px"; d.textContent = (i + 1) + ". " + s[1]; host.append(d); return d; });
+  // One row height for all steps: the tallest box plus a gap for the arrow
+  const rowH = Math.max(...boxes.map(b => b.offsetHeight)) + gap, total = headH + t.steps.length * rowH;
+  // Put every box in its row
+  boxes.forEach((b, i) => { b.style.top = headH + i * rowH + "px"; });
+  host.style.height = total + "px";
+  // The arrows
+  const svg = document.createElementNS(ns, "svg"); svg.setAttribute("width", W); svg.setAttribute("height", total);
+  // One arrow head shared by all arrows
+  const defs = document.createElementNS(ns, "defs"), mk = document.createElementNS(ns, "marker"); mk.setAttribute("id", "ah"); mk.setAttribute("markerWidth", "9"); mk.setAttribute("markerHeight", "9"); mk.setAttribute("refX", "7"); mk.setAttribute("refY", "4.5"); mk.setAttribute("orient", "auto");
+  const tip = document.createElementNS(ns, "path"); tip.setAttribute("d", "M0,0 L9,4.5 L0,9 z"); tip.setAttribute("fill", "#4a5360"); mk.append(tip); defs.append(mk); svg.append(defs);
+  // From the bottom middle of a box down, across, and down into the top middle of the next box
+  for (let i = 0; i + 1 < boxes.length; i++) {
+    const a = boxes[i], b = boxes[i + 1], x1 = a.offsetLeft + a.offsetWidth / 2, y1 = a.offsetTop + a.offsetHeight, x2 = b.offsetLeft + b.offsetWidth / 2, y2 = b.offsetTop, ym = (y1 + y2) / 2;
+    const p = document.createElementNS(ns, "path"); p.setAttribute("d", x1 === x2 ? "M" + x1 + "," + y1 + " V" + y2 : "M" + x1 + "," + y1 + " V" + ym + " H" + x2 + " V" + y2);
+    p.setAttribute("fill", "none"); p.setAttribute("stroke", "#4a5360"); p.setAttribute("stroke-width", "2"); p.setAttribute("marker-end", "url(#ah)"); svg.append(p);
+  }
+  host.append(svg);
+}
+
+// Build the list of topics: a closed line each; the diagram is drawn when the topic is opened
+const list = document.getElementById("topics");
+TOPICS.forEach(t => {
+  // The topic line
+  const d = document.createElement("details"); d.className = "topic"; const s = document.createElement("summary"); s.textContent = t.title; d.append(s);
+  // What it is for
+  const intro = document.createElement("div"); intro.className = "intro"; intro.textContent = t.intro; d.append(intro);
+  // The diagram box and what to do afterwards (the after text only holds fixed bold tags written in this file)
+  const sw = document.createElement("div"); sw.className = "sw"; d.append(sw);
+  const after = document.createElement("div"); after.className = "after"; after.innerHTML = t.after; d.append(after);
+  // Draw when opened (a closed box has no width)
+  d.addEventListener("toggle", () => { if (d.open) drawSwim(sw, t); });
+  d._redraw = () => { if (d.open) drawSwim(sw, t); };
+  list.append(d);
+});
+// Draw the open diagrams again when the window size or the zoom changes
+window.addEventListener("resize", () => list.querySelectorAll("details.topic").forEach(d => d._redraw()));
+// Back: close this tab when KslotFit opened it; otherwise go to the window
+const back = () => { window.close(); setTimeout(() => { location.href = "/"; }, 200); };
+document.getElementById("back").onclick = back; document.getElementById("back2").onclick = back;
+</script>
+</body>
+</html>

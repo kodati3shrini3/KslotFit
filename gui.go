@@ -33,6 +33,11 @@ import (
 //go:embed index.html
 var indexHTML string
 
+// helpHTML is the Help page (swimlane diagrams of every task), stored inside the program
+//
+//go:embed help.html
+var helpHTML string
+
 // assetFiles holds the logos shown in the window (KslotFit, the termGate Consulting logo and the tab icon)
 //
 //go:embed assets/kslotfit-logo.png assets/termgate-logo.png assets/favicon.png
@@ -193,6 +198,20 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
 	// Send the page with the secret filled in
 	fmt.Fprint(w, strings.ReplaceAll(indexHTML, "{{TOKEN}}", s.token))
+}
+
+// handleHelp serves the Help page: fixed text and diagrams, no secret, nothing that changes the cluster
+func (s *server) handleHelp(w http.ResponseWriter, r *http.Request) {
+	// Say that the answer is a web page
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Tell the browser never to keep a copy
+	w.Header().Set("Cache-Control", "no-store")
+	// Forbid other sites from showing this page inside a frame
+	w.Header().Set("X-Frame-Options", "DENY")
+	// Allow only content that comes from this page itself
+	w.Header().Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
+	// Send the page as it is
+	fmt.Fprint(w, helpHTML)
 }
 
 // installed tells whether the settings file exists
@@ -1173,6 +1192,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/", s.guard(false, s.handleIndex))
 	// The logos (fixed list of names)
 	mux.HandleFunc("/assets/", s.guard(false, s.handleAsset))
+	// The Help page (read-only, same host check as every other address)
+	mux.HandleFunc("/help", s.guard(false, s.handleHelp))
 	// Read-only: current picture
 	mux.HandleFunc("/api/state", s.guard(false, s.handleState))
 	// Read-only: share of GPU time per workload
