@@ -142,7 +142,7 @@ const TOPICS = [
     steps: [
       [1, "Compares what each stopped model needs with the slot sizes."],
       [1, "A model bigger than every slot gets a No slot row that explains it."],
-      [0, "Choose. A: load it anyway (works while memory is free). B: make a slot big enough."],
+      [0, "Choose. A: load it anyway (works while memory is free; when only the green limit refuses it, the red Force load button may be offered: see topic 8a). B: make a slot big enough."],
       [2, "A: the model runs in its own slot called Extra, outside your plan."],
       [0, "B: click Open slot sizes, make one slot at least that big and save (topic 4)."],
       [1, "If free memory is too small, the row says so and names the limit to change."]
@@ -160,6 +160,19 @@ const TOPICS = [
       [1, "Shows unloading... until the pod is gone and its GPU memory is free. Only then the slot is free again and Load comes back."]
     ],
     after: "<b>Afterwards:</b> stopping a model that is answering requests cuts those requests. Wait for the warning to clear when you can. Unloading frees GPU memory, not disk: the model files stay on disk, so the next load is fast." },
+  { title: "8a. Force load a big model, and the memory alarm",
+    intro: "Load is greyed when a model would leave the green zone. Force load is the red exception: it loads the model anyway, outside the plan, when the memory still stays under a ceiling (the red limit, and the reserve stays free). It is your decision and your risk.",
+    lanes: ["You", "KslotFit", "K3s cluster"],
+    steps: [
+      [1, "Offers the red Force load button only when the green limit alone refuses the model and the memory after loading stays under the ceiling. The memory after loading counts the model's need plus a measured overhead of about 7% (setting forceOverheadPercent). The button shows the numbers: memory in use after loading, the ceiling and what stays free. When the model is just too big, the reason says how much memory you would have to free."],
+      [0, "Click Force load, read the checks and the risks, type force and click OK."],
+      [1, "Writes a line to the log (the numbers and the word forced), starts the model and says FORCED LOAD at the top of the progress log."],
+      [2, "Starts the pod outside the plan, in a slot called Extra."],
+      [1, "While a model loads or unloads and less than the floor of memory is free (setting alarmFloorGiB, 15 GiB at the start), or the red zone is reached: a red band, a flashing tab title and a beep once a second. The band lists the biggest other programs."],
+      [0, "Choose: unload the loading model with its Unload button, or close programs from the list. Press Acknowledge to stop the beep."],
+      [1, "The alarm ends by itself when enough memory is free again. Nothing is stopped automatically."]
+    ],
+    after: "<b>Good to know:</b> the alarm cannot work when the whole machine freezes, and the browser must stay open (click once in the window so that the browser allows sound; Settings has a Test the alarm sound button). Switch Force load off with allowForceLoad, the sound with alarmSound." },
   { title: "9. Undo the last slot change (Rollback)",
     intro: "Rollback puts back the settings that were saved before the newest change. KslotFit makes that backup itself, before every change.",
     lanes: ["You", "KslotFit", "K3s ConfigMap", "NVIDIA device plugin"],

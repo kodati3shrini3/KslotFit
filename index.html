@@ -173,6 +173,20 @@ button.closebtn:focus-visible { outline:3px solid #f1c4c0; outline-offset:2px; }
 button.loadbtn:disabled, button.unloadbtn:disabled { opacity:0.5; cursor:not-allowed; }
 /* The reason under a greyed Load button: plain words, small, in the warning colour */
 .whynot { font-size:0.78rem; color:var(--amber); margin-top:3px; max-width:24rem; white-space:normal; line-height:1.25; }
+/* Force load: a red border marks it as an exception to the plan */
+button.forcebtn { border:2px solid #c62828; color:#b71c1c; background:#fff; font-weight:600; }
+button.forcebtn:hover:not(:disabled) { background:#fdecea; }
+button.forcebtn:disabled { border-color:#e5b4b0; color:#c9a09c; cursor:not-allowed; }
+.forcenote { font-size:0.78rem; color:#7f1d1d; margin-top:3px; max-width:24rem; white-space:normal; line-height:1.25; }
+/* The memory alarm: a red band that stays at the top while it sounds */
+#alarm { position:sticky; top:0; z-index:60; background:#b71c1c; color:#fff; padding:10px 18px; box-shadow:0 2px 8px rgba(0,0,0,0.35); }
+#alarm.flash { background:#e53935; }
+#alarm .alarmhead { display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:1.05rem; }
+#alarm button { font:inherit; padding:4px 12px; border-radius:5px; border:2px solid #fff; background:transparent; color:#fff; cursor:pointer; }
+#alarm button:disabled { opacity:0.6; cursor:default; }
+#alarm table { border-collapse:collapse; margin-top:6px; }
+#alarm td { padding:1px 14px 1px 0; border:0; color:#fff; font-size:0.9rem; }
+#alarm .alarmhelp { margin-top:4px; font-size:0.9rem; }
 /* A free slot whose models cannot be loaded now: the plan marking stays but is muted, so it does not look available */
 .slicebox.boxwait { background:#f6f7f9; border-color:var(--line); border-width:1px; opacity:0.85; }
 #plan tr.boxwait td { background:#f6f7f9; }
@@ -245,6 +259,13 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
 </head>
 <body>
 
+<!-- The memory alarm: shown while a model loads or unloads and little memory is free; it only tells, it never stops anything -->
+<div id="alarm" role="alert" hidden>
+  <div class="alarmhead"><b id="alarmwhy"></b><button id="alarmack" type="button">Acknowledge (stop the beep)</button></div>
+  <div class="alarmhelp" id="alarmhelp"></div>
+  <div id="alarmprogs"></div>
+</div>
+
 <!-- Top bar: name, version and whether changes are possible -->
 <header>
   <!-- The product logo with its one-line subtitle (the h1 keeps the name for screen readers) -->
@@ -301,7 +322,7 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
       <summary>Models (vLLM): Load vLLM / Unload vLLM</summary>
       <div id="models"></div>
       <div id="jobline" class="msg"></div>
-      <details id="jobdet" hidden><summary>Progress log</summary><pre id="joblog" style="max-height:14rem;overflow:auto;font-size:0.8rem;background:#f8fafc;border:1px solid var(--line);padding:6px"></pre></details>
+      <details id="jobdet" hidden><summary>Progress log</summary><pre id="joblog" style="max-height:14rem;overflow:auto;font-size:0.8rem;background:#f8fafc;color:#1a202c;border:1px solid var(--line);padding:6px"></pre></details>
     </details>
     </div>
     <h2>Memory pool</h2>
@@ -325,6 +346,8 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
   <!-- Tab 2: settings (saved to the settings file; needs root) -->
   <section id="settings">
     <div class="msg info" id="setnote"></div>
+    <!-- Test of the memory alarm sound: plays three beeps and changes nothing -->
+    <div style="margin:8px 0"><button class="plain" id="alarmtest" type="button">Test the alarm sound</button> <span id="alarmtestmsg" class="msg"></span></div>
     <form id="setform"></form>
     <div class="buttons"><span id="setmsg" class="msg"></span><button class="act" id="save" type="button">Save settings</button></div>
   </section>
@@ -399,6 +422,7 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
   <label id="mpickrow" class="row" style="grid-template-columns:230px 1fr" hidden><span>Model to load into this slot</span><select id="mpick"></select></label>
   <div id="minfo"></div>
   <div id="mchecks"></div>
+  <div id="mrisk" class="msg fail" hidden></div>
   <div id="mwhat" class="msg info"></div>
   <label class="row" style="grid-template-columns:230px 1fr"><span id="mwordlabel"></span><input type="text" id="mword" autocomplete="off"></label>
   <div id="mmsg" class="msg"></div>
@@ -484,6 +508,10 @@ const TIPS = {
   daemonSetName: ["Name of the device plugin DaemonSet that is restarted after a change.", "A wrong name: the restart fails and the change is rolled back.", "Default nvidia-device-plugin-daemonset."],
   resourceName: ["Kubernetes resource name of one GPU slot.", "A wrong name: slots in use are counted as zero.", "Default nvidia.com/gpu."],
   aliases: ["Your own readable names for workloads, shown in the window. The real names are never changed.", "Format: key=Name pairs separated by semicolons. The key is a namespace, or namespace/workload (the pod name without its random ending). A workload key wins over a namespace key. Letters, digits, spaces and - _ . ( ) only, up to 40 characters.", "my-namespace/my-cache=Cache service; other-namespace=Other app: the window shows Cache service and Other app instead of the long pod names. Empty: automatic short names."],
+  allowForceLoad: ["Allow the red Force load button for a model that only the green limit refuses. The red limit and the reserve still hold.", "On: the button appears when the model fits under the ceiling. Off: it never appears.", "A model needs 73 GiB, green allows 64 GiB, the ceiling allows 97 GiB in use: the button appears."],
+  forceOverheadPercent: ["Share of a model's need that Force load adds when it checks the ceiling. A real load used about 5 to 7 percent more than its memory setting says (measured with a 27B model).", "Higher: safer, fewer models can be forced. Lower: more models can be forced, with less room for the real overhead. 0 trusts the setting.", "Need 73 GiB and overhead 7: the check counts 78.1 GiB."],
+  alarmSound: ["The memory alarm beeps while a model loads or unloads and free memory is under the floor. The red band always shows.", "Off: red band only, no sound.", "On: beeps once a second until memory recovers or you press Acknowledge."],
+  alarmFloorGiB: ["The alarm starts when less than this much memory is free while a model loads or unloads (also in the red zone). 0 switches the alarm off.", "Higher: it warns earlier, with more false alarms. Lower: it warns later.", "Floor 15: below 15 GiB free the band and the beeps start."],
   listenAddress: ["Address and port of this window.", "Used at the next start only. Keep 127.0.0.1 so only this machine can open it.", "127.0.0.1:8762 opens at that address in the browser on this machine."],
   commandTimeoutSeconds: ["Longest wait for one kubectl or nvidia-smi call.", "Shorter: a slow cluster looks broken. Longer: a hanging call blocks longer.", "30: a call that takes 31 seconds is stopped."],
   rolloutTimeoutSeconds: ["Longest wait for the device plugin restart to finish.", "Shorter: a slow restart counts as failed and rolls back. Longer: more patience.", "300: waits up to 5 minutes."],
@@ -525,6 +553,10 @@ const HELP = {
   daemonSetName: "Name of the device plugin DaemonSet",
   resourceName: "Kubernetes resource name of a GPU slot",
   aliases: "Own readable names for workloads (key=Name; key=Name)",
+  allowForceLoad: "Offer the red Force load button when only the green limit refuses a model",
+  forceOverheadPercent: "Overhead (%) that Force load adds to a model's need when it checks the ceiling",
+  alarmSound: "Beep with the memory alarm (the red band always shows)",
+  alarmFloorGiB: "Memory alarm: less than this much free (GiB) while a model loads or unloads",
   listenAddress: "Address of this window (used at the next start)",
   commandTimeoutSeconds: "Longest wait for one kubectl or nvidia-smi call (seconds)",
   rolloutTimeoutSeconds: "Longest wait for the device plugin restart (seconds)",
@@ -921,7 +953,13 @@ function noSlotRow(a, m) {
   const why = el("td"), line = (label, text) => { const d = el("div"); d.append(el("b", "", label + " "), text); d.style.marginBottom = "3px"; return d; };
   // What is going on (the same for both cases)
   why.append(line("What this means:", mname(m) + " needs " + n1(m.needGiB) + " GiB, and every slot is smaller" + (big > 0 ? " (the biggest is " + n1(big) + " GiB)" : "") + ". The plan has no slot for it."));
-  if (canRun) {
+  // Memory alone is not enough: a full slot count, a running action or an unloading model also stops the load (the same rule as the buttons)
+  const blocked = canRun && !m.canLoad;
+  if (blocked) {
+    // The memory would do, but something else stops the load now: say what, in the words of the Load button
+    why.append(line("It cannot be loaded now:", String(m.whyNot || "Not now.").replace(/^Not now: /, "")));
+    why.append(line("To keep it inside the plan:", "make one slot at least " + n1(m.needGiB) + " GiB in Settings."));
+  } else if (canRun) {
     // It can still be loaded: it runs in a slot called Extra, outside the plan
     why.append(line("If you load it now:", "it still works. It runs in its own slot called Extra, and " + n1(free) + " GiB are free, enough for " + n1(ask) + " GiB (its need plus the margin). The plan does not reserve room for Extra, so it can take memory that other slots were planned to get."));
     why.append(line("To keep it inside the plan:", "make one slot at least " + n1(m.needGiB) + " GiB in Settings."));
@@ -933,6 +971,8 @@ function noSlotRow(a, m) {
   }
   // The button
   const act = el("td"), bt = el("button", "plain", "Open slot sizes"); bt.type = "button"; bt.style.cssText = "padding:2px 10px;font-size:0.8rem"; bt.title = "Opens Settings at the slot sizes. Click the red pen there to edit them."; bt.onclick = openSlotSizes; act.append(bt);
+  // A model that only the green limit refuses: Force load, with its numbers in the explanation
+  if (m.canForce) { why.append(line("Force load:", m.forceNote + " It runs outside the plan, as Extra. Nothing stops it automatically: the alarm warns you when memory gets low.")); act.append(forceBtn(a, m, true)); }
   // The line: slot "No slot", the model, dashes for sizes that do not exist, what it asks, the result
   const tr = el("tr"); tr.className = "noslot"; tr.style.background = "#fdf6e7";
   ["No slot", mname(m) + " (stopped)", "–", "–", n1(ask) + " GiB (incl. " + n1(margin) + " margin)", "no slot is big enough"].forEach(v => tr.append(el("td", "", v)));
@@ -993,6 +1033,21 @@ function loadWithReason(a, m) {
   const w = el("span"); w.append(modelBtn(a, "load", m.name));
   // The reason is shown only when the rule says no and the window itself would allow buttons (otherwise its own tooltip text applies)
   if (!m.canLoad && m.whyNot && modelsOpen(a)) { const r = el("div", "whynot", m.whyNot); w.append(r); }
+  // Only the green limit refuses and the ceiling holds: the red Force load button
+  if (m.canForce) w.append(forceBtn(a, m));
+  // Done
+  return w;
+}
+// The red Force load button with its numbers (shown only when the rule allows it); it opens the dialog that asks for the word force
+function forceBtn(a, m, quiet) {
+  // A wrapper for the button and the note
+  const w = el("div"), b = el("button", "plain forcebtn", "Force load vLLM " + mname(m)); b.type = "button"; b.style.cssText = "padding:2px 8px;margin:4px 4px 1px 0;font-size:0.8rem";
+  // Like every change: administrator, installed, no job running
+  b.disabled = !modelsOpen(a); b.title = "Loads the model outside the plan, past the green limit. " + (m.forceNote || "");
+  // The dialog
+  b.onclick = () => openModelDialog("force", m.name);
+  // The numbers in plain words under the button
+  w.append(b); if (!quiet) w.append(el("div", "forcenote", m.forceNote || ""));
   // Done
   return w;
 }
@@ -1038,6 +1093,8 @@ function slotButton(a, si) {
   const w = el("span"); w.append(b);
   // The reason line (the first model's reason; it names the memory or slot problem)
   if (!ok.length && si.fits[0].whyNot && modelsOpen(a)) w.append(el("div", "whynot", si.fits[0].whyNot));
+  // Only the green limit refuses: the red Force load button for the first model
+  if (!ok.length && si.fits[0].canForce) w.append(forceBtn(a, si.fits[0]));
   // Done
   return w;
 }
@@ -1064,13 +1121,59 @@ function drawModels(a) {
   // The newest job: one line while it runs, and the log to unfold
   const j = a.job, jl = $("jobline"), jd = $("jobdet");
   if (!j) { jl.textContent = ""; jl.className = "msg"; jd.hidden = true; return; }
-  const word = j.action === "load" ? "Loading" : "Unloading", last1 = j.lines.length ? j.lines[j.lines.length - 1] : "";
+  const word = j.action === "load" ? (j.forced ? "Force loading" : "Loading") : "Unloading", last1 = j.lines.length ? j.lines[j.lines.length - 1] : "";
   jl.className = "msg " + (j.state === "running" ? "info" : j.state === "done" ? "pass" : "fail");
   const many = (j.models || []).length > 1, what = many ? j.models.length + " models" : j.model, close = j.closing ? " The window closes when all have stopped." : "";
   if (j.state === "done" && j.closing) { jl.textContent = "Stopped " + what + " at " + j.ended + ". The window closes in a few seconds: you can close this browser tab. To start it again use the desktop icon, or run: sudo kslotfit gui"; jd.hidden = false; $("joblog").textContent = j.lines.join("\n"); return; }
-  jl.textContent = j.state === "running" ? word + " " + (many ? j.model + " (" + what + " chosen)" : j.model) + " (since " + j.started + ", " + j.seconds + " s): " + (j.steps || last1) + close : j.state === "done" ? (j.action === "load" ? "Loaded " : "Unloaded ") + what + " at " + j.ended + " (took " + j.seconds + " s)" + (j.action === "load" ? "" : ". The pod and its GPU memory are gone. The model files stay on disk, so the next load is fast.") : (j.action === "load" ? "Load" : "Unload") + " of " + what + " did not finish: see the log";
+  jl.textContent = j.state === "running" ? word + " " + (many ? j.model + " (" + what + " chosen)" : j.model) + " (since " + j.started + ", " + j.seconds + " s): " + (j.steps || last1) + close : j.state === "done" ? (j.action === "load" ? "Loaded " : "Unloaded ") + what + " at " + j.ended + " (took " + j.seconds + " s)" + (j.action === "load" ? (j.forced ? ". Forced load: outside the plan." : "") : ". The pod and its GPU memory are gone. The model files stay on disk, so the next load is fast.") : (j.action === "load" ? "Load" : "Unload") + " of " + what + " did not finish: see the log";
   jd.hidden = false; $("joblog").textContent = j.lines.join("\n");
 }
+// The memory alarm: a red band and a continuous beep while memory is low during a load or unload; it only tells, you decide
+let audioCtx = null, alarmAck = false, alarmShown = false, beepTimer = null, flashTimer = null;
+const baseTitle = document.title;
+// Browsers allow sound only after a click or a key: the first one anywhere in the window makes the sound ready
+function unlockAudio() {
+  try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === "suspended") audioCtx.resume(); } catch (e) { audioCtx = null; }
+}
+document.addEventListener("click", unlockAudio); document.addEventListener("keydown", unlockAudio);
+// One beep of 0.3 seconds; false when the browser does not allow sound yet
+function beepOnce() {
+  if (!audioCtx || audioCtx.state !== "running") return false;
+  try { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = "square"; o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.3); return true; } catch (e) { return false; }
+}
+// Take the alarm down (memory has recovered): no band, no beep, the normal tab title
+function stopAlarm() {
+  alarmShown = false; alarmAck = false; clearInterval(beepTimer); clearInterval(flashTimer); beepTimer = flashTimer = null; $("alarm").hidden = true; document.title = baseTitle;
+}
+// Show or update the alarm from the newest picture
+function drawAlarm(a) {
+  const al = a && a.alarm, box = $("alarm");
+  // No alarm now: take it down when it was up
+  if (!al || !al.active) { if (alarmShown) stopAlarm(); return; }
+  // The alarm starts: band, beep every second (until acknowledged or memory recovers), flashing tab title
+  if (!alarmShown) {
+    alarmShown = true; alarmAck = false; box.hidden = false;
+    beepTimer = setInterval(() => { if (!alarmAck && last && last.alarm && last.alarm.sound && last.config && last.config.alarmSound) beepOnce(); }, 1000);
+    let on = false; flashTimer = setInterval(() => { on = !on; document.title = on ? "MEMORY LOW" : baseTitle; box.classList.toggle("flash", on); }, 800);
+  }
+  // The headline with the live figures, and what you can do
+  $("alarmwhy").textContent = al.why;
+  $("alarmack").disabled = alarmAck; $("alarmack").textContent = alarmAck ? "Beep stopped" : "Acknowledge (stop the beep)";
+  // The sound may be blocked by the browser until one click
+  const blocked = al.sound && a.config.alarmSound && (!audioCtx || audioCtx.state !== "running");
+  $("alarmhelp").textContent = "You decide: unload the model that is loading (its Unload button), or close programs from the list below. The alarm ends when enough memory is free again. Nothing is stopped automatically." + (blocked ? " The browser blocks the sound until you click once anywhere in this window." : "");
+  // The biggest other programs (names are shown here only and never saved)
+  const t = el("table"); (al.programs || []).forEach(p => { const tr = el("tr"); tr.append(el("td", "", p.name), el("td", "", n1(p.gib) + " GiB")); t.append(tr); });
+  $("alarmprogs").replaceChildren(...((al.programs || []).length ? [el("div", "alarmhelp", "Biggest other programs (close what you do not need; sizes are approximate):"), t] : []));
+}
+$("alarmack").onclick = () => { alarmAck = true; $("alarmack").disabled = true; $("alarmack").textContent = "Beep stopped"; };
+// Settings: three beeps to check that you can hear the alarm
+$("alarmtest").onclick = async () => {
+  unlockAudio(); const m = $("alarmtestmsg"); m.className = "msg info"; m.textContent = "Playing three beeps...";
+  try { if (audioCtx) await audioCtx.resume(); } catch (e) { }
+  let heard = 0; for (let i = 0; i < 3; i++) { if (beepOnce()) heard++; await new Promise(r => setTimeout(r, 500)); }
+  m.className = heard ? "msg pass" : "msg fail"; m.textContent = heard ? "You should have heard three beeps. If not, check the volume of this computer and that this browser tab is not muted." : "The browser did not allow sound. Click once in this window and try again.";
+};
 // Open the Load / Unload dialog: fetch the checks first, nothing changes until the word is typed
 let mdAction = "", mdName = "", mdAllowed = false;
 async function openModelDialog(action, name, cands) {
@@ -1082,8 +1185,8 @@ async function openModelDialog(action, name, cands) {
 }
 // Fetch and show the checks of the chosen model; first = true also prepares the dialog
 async function runModelChecks(first) {
-  const action = mdAction, name = mdName, load = action === "load", word = load ? "load" : "unload"; mdAllowed = false;
-  $("mtitle").textContent = (load ? "Load vLLM: " : "Unload vLLM: ") + (((((typeof last !== "undefined" && last) || {}).models || []).find(x => x.name === name) || {}).label || name); $("minfo").replaceChildren(el("div", "msg info", "Checking...")); $("mchecks").replaceChildren(); $("mwhat").textContent = ""; $("mmsg").textContent = "";
+  const action = mdAction, name = mdName, force = action === "force", load = action === "load" || force, word = force ? "force" : load ? "load" : "unload"; mdAllowed = false; $("mrisk").hidden = true;
+  $("mtitle").textContent = (force ? "Force load vLLM: " : load ? "Load vLLM: " : "Unload vLLM: ") + (((((typeof last !== "undefined" && last) || {}).models || []).find(x => x.name === name) || {}).label || name); $("minfo").replaceChildren(el("div", "msg info", "Checking...")); $("mchecks").replaceChildren(); $("mwhat").textContent = ""; $("mmsg").textContent = "";
   $("mwordlabel").innerHTML = "Type <b>" + word + "</b> to continue"; $("mword").value = ""; $("mword").placeholder = "type: " + word; $("mok").disabled = true; if (first) $("mdlg").showModal();
   let r; try { r = await api("/api/model-check?action=" + action + "&name=" + encodeURIComponent(name)); } catch (e) { $("minfo").replaceChildren(el("div", "msg fail", "KslotFit is not answering")); return; }
   if (r.error) { $("minfo").replaceChildren(el("div", "msg fail", r.error)); return; }
@@ -1093,15 +1196,18 @@ async function runModelChecks(first) {
   $("minfo").replaceChildren(); $("mchecks").replaceChildren(tb);
   // What will be started or stopped, in words and with the real commands
   $("mwhat").textContent = load ? "What will be started: the same as Start vLLM: kubectl scale deployment/" + r.model.deployment + " -n " + r.model.name + " --replicas=1, then waits up to 15 minutes until the model is ready. The model keeps its own memory setting." : "What will be stopped: the same as Stop vLLM: kubectl scale deployment/" + r.model.deployment + " -n " + r.model.name + " --replicas=0, then waits up to 3 minutes until its pod is gone. Requests still running are cut off.";
+  if (force) { $("mwhat").textContent = "Forced load, outside the plan. " + $("mwhat").textContent; $("mrisk").hidden = false; $("mrisk").textContent = "Risks you accept: the model runs outside the plan and past the green limit. Memory can run out while it loads, which can freeze the machine or stop other workloads. Nothing stops it automatically. The alarm warns you if memory gets low: then unload the model, or close other programs. Type force to accept."; }
   mdAllowed = r.allowed; if (!r.allowed) $("mmsg").className = "msg fail", $("mmsg").textContent = "A check failed: this cannot be done now."; else $("mmsg").className = "msg", $("mmsg").textContent = "";
   $("mword").dispatchEvent(new Event("input"));
 }
-$("mword").oninput = () => { $("mok").disabled = !(mdAllowed && $("mword").value === (mdAction === "load" ? "load" : "unload")); };
+$("mword").oninput = () => { $("mok").disabled = !(mdAllowed && $("mword").value === (mdAction === "force" ? "force" : mdAction === "load" ? "load" : "unload")); };
 $("mcancel").onclick = () => $("mdlg").close();
 $("mok").onclick = async () => {
   $("mok").disabled = true; let r;
   try { r = await api("/api/model-" + mdAction, { word: $("mword").value, name: mdName }); } catch (e) { $("mmsg").className = "msg fail"; $("mmsg").textContent = "KslotFit is not answering"; return; }
   if (r.error) { $("mmsg").className = "msg fail"; $("mmsg").textContent = r.error; return; }
+  // An unload that you start is an action taken: the beep stops (the band stays while memory is low)
+  if (mdAction === "unload") alarmAck = true;
   $("mdlg").close(); refresh();
 };
 // Stop vLLM / Close KslotFit: one dialog. Mode "stop" unloads chosen models (and may close afterwards); mode "close" either leaves the models running or unloads chosen ones, then closes
@@ -1169,6 +1275,8 @@ $("sok").onclick = async () => {
   const names = [...document.querySelectorAll("#slist input:checked")].map(x => x.value);
   try { r = await api("/api/model-stop", { word: $("sword").value, names: names, close: stopMode === "close" || $("sclose").checked }); } catch (e) { $("smsg").className = "msg fail"; $("smsg").textContent = "KslotFit is not answering"; return; }
   if (r.error) { $("smsg").className = "msg fail"; $("smsg").textContent = r.error; $("sok").disabled = false; return; }
+  // Stopping models is an action taken: the beep stops
+  alarmAck = true;
   $("sdlg").close(); refresh();
 };
 // Fill the plannedGiB setting from the running workloads (rounded up to 0.1 GiB), then open Settings to review and save
@@ -1309,6 +1417,7 @@ function buildForm(a) {
     ["Safety checks before a change", ["requireRollbackProof", "idleUtilPercent", "loadSampleSeconds", "minFreeDiskMiB", "verifyLabel"]],
     ["Waiting and timeouts", ["settleSeconds", "commandTimeoutSeconds", "rolloutTimeoutSeconds", "refreshSeconds"]],
     ["Where things are in Kubernetes", ["namespace", "configMapName", "configMapKey", "daemonSetName", "resourceName"]],
+    ["Force load and memory alarm", ["allowForceLoad", "forceOverheadPercent", "alarmSound", "alarmFloorGiB"]],
     ["Names shown in the window", ["aliases"]],
     ["Window, backups, log and tools", ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath"]]
   ];
@@ -1623,7 +1732,7 @@ async function refresh() {
   // Ask for the current picture
   try { last = await api("/api/state"); } catch (e) { $("err").hidden = false; $("err").textContent = (last && last.job && last.job.closing) ? "KslotFit has closed as you asked. You can close this browser tab. To start it again use the desktop icon, or run: sudo kslotfit gui" : "KslotFit is not answering (was it stopped?)"; return; }
   // Draw the tabs
-  drawPerf(last); drawState(last); drawModels(last); if (planGridRedraw) planGridRedraw(last);
+  drawPerf(last); drawState(last); drawModels(last); drawAlarm(last); if (planGridRedraw) planGridRedraw(last);
   // Build the settings form the first time
   if (!formBuilt) buildForm(last);
   // Read and show the change history
