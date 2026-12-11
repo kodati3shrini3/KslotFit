@@ -269,7 +269,7 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	// Store the state
 	a.State = st
 	// List the installed models (a failure only hides the model buttons)
-	if ms, merr := listModels(cfg, st.PoolGiB); merr != nil {
+	if ms, merr := listModelsNow(cfg, st); merr != nil {
 		// Keep the reason
 		a.ModelsErr = merr.Error()
 	} else {
@@ -297,6 +297,23 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Store budget and warnings
 		a.Budget, a.Warnings = res, append(a.Warnings, stateWarnings(cfg, st, res)...)
+		// Who holds the shared lock: only our own running job counts here (the lock file is not touched on every refresh)
+		holder := ""
+		// Is a job running
+		if a.Job != nil && a.Job.State == "running" {
+			// Say so
+			holder = a.Job.Action + " of " + a.Job.Model + " (KslotFit)"
+		}
+		// Tell the window, per model, whether a load would pass the checks now and why not
+		applyCanLoad(cfg, st, res, a.Models, holder)
+	}
+	// Without a budget no load can be judged: the buttons stay grey and say why
+	if err != nil {
+		// Every model
+		for i := range a.Models {
+			// Not loadable
+			a.Models[i].CanLoad, a.Models[i].WhyNot = false, "Not now: the memory figures are not available."
+		}
 	}
 	// Send the answer
 	writeJSON(w, http.StatusOK, a)
@@ -343,7 +360,7 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The models decide the boxes of running workloads (a list that cannot be read only costs the matching)
-	ms, _ := listModels(cfg, st.PoolGiB)
+	ms, _ := listModelsNow(cfg, st)
 	// The input with the typed sizes
 	in := budgetInputFrom(cfg, st)
 	// Add the needs of the running models
@@ -569,7 +586,7 @@ type modelAnswer struct {
 // findModel finds one model by name in a fresh list
 func findModel(cfg Config, st State, name string) (Model, error) {
 	// List the models
-	ms, err := listModels(cfg, st.PoolGiB)
+	ms, err := listModelsNow(cfg, st)
 	// A failed list is an error
 	if err != nil {
 		// Report it
@@ -946,7 +963,7 @@ func (s *server) handleModelStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The models now
-	all, err := listModels(cfg, st.PoolGiB)
+	all, err := listModelsNow(cfg, st)
 	// A failed list is an error
 	if err != nil {
 		// Refuse

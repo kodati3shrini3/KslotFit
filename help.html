@@ -127,7 +127,7 @@ const TOPICS = [
     lanes: ["You", "KslotFit", "K3s cluster", "vLLM model"],
     steps: [
       [0, "Click Load vLLM in a slot box or in the Models list."],
-      [1, "Checks: the model is stopped, memory it needs, free memory plus margin, green zone after loading, a free slot."],
+      [1, "Checks: the model is stopped, memory it needs, free memory plus margin, green zone after loading, a free slot. The Load button is greyed, with the reason beside it, when one of these fails now (for example a big model holds most of the memory)."],
       [0, "Read the checks. If one failed, nothing can be done now. Otherwise type load and click OK."],
       [1, "Starts the model: scales its deployment to 1 and waits up to 15 minutes."],
       [2, "Starts the pod in a free slot."],
@@ -135,7 +135,7 @@ const TOPICS = [
       [1, "Shows loading... and then a green tick: ready."],
       [0, "Use the model. Its slot now shows it as running."]
     ],
-    after: "<b>Afterwards:</b> the slot shows the model's name. If the dialog said no slot is big enough, read topic 7 first." },
+    after: "<b>Afterwards:</b> the slot shows the model's name. If Load is greyed, read the reason beside it: usually unload a running model first (topic 8). If the dialog said no slot is big enough, read topic 7 first." },
   { title: "7. A model that fits no slot (No slot row)",
     intro: "A stopped model that needs more memory than every slot gets its own yellow No slot row in the Slot plan. The row says what this means and what you can do. It is a message, not an error.",
     lanes: ["You", "KslotFit", "K3s cluster"],
@@ -157,9 +157,9 @@ const TOPICS = [
       [0, "Read the warning. Type unload and click OK."],
       [1, "Stops the model: scales its deployment to 0."],
       [2, "Stops the pod and frees its memory."],
-      [1, "The slot shows free again and its Load button comes back."]
+      [1, "Shows unloading... until the pod is gone and its GPU memory is free. Only then the slot is free again and Load comes back."]
     ],
-    after: "<b>Afterwards:</b> stopping a model that is answering requests cuts those requests. Wait for the warning to clear when you can." },
+    after: "<b>Afterwards:</b> stopping a model that is answering requests cuts those requests. Wait for the warning to clear when you can. Unloading frees GPU memory, not disk: the model files stay on disk, so the next load is fast." },
   { title: "9. Undo the last slot change (Rollback)",
     intro: "Rollback puts back the settings that were saved before the newest change. KslotFit makes that backup itself, before every change.",
     lanes: ["You", "KslotFit", "K3s ConfigMap", "NVIDIA device plugin"],
