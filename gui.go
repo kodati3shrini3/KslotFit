@@ -49,6 +49,7 @@ const (
 	rollbackWord = "rollback" // typed before a restore
 	loadWord     = "load"     // typed before a model is loaded
 	unloadWord   = "unload"   // typed before a model is unloaded
+	forceWord    = "force"    // typed before a model is loaded past the green limit
 )
 
 // server holds what the window needs while it runs
@@ -83,6 +84,7 @@ type stateAnswer struct {
 	Models     []Model      `json:"models"`     // installed vLLM models with state and memory need
 	ModelsErr  string       `json:"modelsErr"`  // filled when the models could not be listed
 	Job        *JobView     `json:"job"`        // the newest load or unload job, nil before the first
+	Alarm      Alarm        `json:"alarm"`      // the memory alarm: active while a model loads or unloads and little memory is free
 }
 
 // newToken creates a random secret for this run of the window
@@ -306,6 +308,18 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 		}
 		// Tell the window, per model, whether a load would pass the checks now and why not
 		applyCanLoad(cfg, st, res, a.Models, holder)
+		// The alarm sounds while a model loads or unloads (our own job, or a model that is starting)
+		busy := holder != ""
+		// A model that is starting outside this window counts too
+		for _, m := range a.Models {
+			// Starting
+			if m.State == "starting" {
+				// Busy
+				busy = true
+			}
+		}
+		// Decide
+		a.Alarm = memoryAlarm(cfg, st, res, busy)
 	}
 	// Without a budget no load can be judged: the buttons stay grey and say why
 	if err != nil {
@@ -614,10 +628,10 @@ func (s *server) handleModelCheck(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	// The wanted action and model
 	action, name := r.URL.Query().Get("action"), r.URL.Query().Get("name")
-	// Only two actions exist
-	if action != "load" && action != "unload" {
+	// Only three actions exist
+	if action != "load" && action != "unload" && action != "force" {
 		// Refuse
-		writeJSON(w, http.StatusBadRequest, modelAnswer{Error: "action must be load or unload"})
+		writeJSON(w, http.StatusBadRequest, modelAnswer{Error: "action must be load, unload or force"})
 		// Stop
 		return
 	}
@@ -671,13 +685,52 @@ func (s *server) handleModelCheck(w http.ResponseWriter, r *http.Request) {
 		}
 		// Run the load checks
 		ans.Checks, ans.Allowed = checkLoad(cfg, st, b, m, holder)
+		// A forced load: the memory checks are overridden when the ceiling holds
+		if action == "force" {
+			// The normal answer first
+			normal := ans.Allowed
+			// May it be forced
+			can, note := forceCheck(cfg, st, b, m, ans.Checks)
+			// Without a refusal there is nothing to force
+			if normal {
+				// Say so
+				ans.Checks = append(ans.Checks, ModelCheck{"Force load", "not needed: a normal Load passes every check", "fail"})
+				// Not allowed
+				ans.Allowed = false
+			} else if can {
+				// The memory failures are overridden: show them as warnings
+				for i := range ans.Checks {
+					// Only the two memory checks can have failed
+					if ans.Checks[i].Status == "fail" {
+						// Overridden
+						ans.Checks[i].Status, ans.Checks[i].Detail = "warn", ans.Checks[i].Detail+" - overridden by Force load"
+					}
+				}
+				// The ceiling check
+				ans.Checks = append(ans.Checks, ModelCheck{"Ceiling for a forced load", note, "ok"})
+				// The model carries the numbers too
+				ans.Model.CanForce, ans.Model.ForceNote = true, note
+				// Allowed
+				ans.Allowed = true
+			} else {
+				// The reason it cannot be forced
+				if note == "" {
+					// Another check blocks (see the list)
+					note = "another check fails, and Force load overrides only the green limit"
+				}
+				// The ceiling check
+				ans.Checks = append(ans.Checks, ModelCheck{"Ceiling for a forced load", note, "fail"})
+				// Not allowed
+				ans.Allowed = false
+			}
+		}
 	}
 	// Send it
 	writeJSON(w, http.StatusOK, ans)
 }
 
 // startModelJob checks again, takes the locks and starts a load or unload in the background (changing)
-func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, word string) {
+func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, word string, force bool) {
 	// Read what the page sent
 	var req struct {
 		Word string `json:"word"` // the word the user typed
@@ -749,6 +802,8 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 	}
 	// The room for a load, fixed below when the job starts
 	pinRoom, pinBox := 0.0, 0
+	// A forced load: the numbers for the log and the job (zero when the load is normal)
+	forced, usedAfter, ceiling := false, 0.0, 0.0
 	// The checks are made again with the lock in our hand (so nobody changes things in between)
 	var allowed bool
 	// Unload
@@ -768,7 +823,19 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 			return
 		}
 		// Check the load
-		_, allowed = checkLoad(cfg, st, b, m, "")
+		var cs []ModelCheck
+		// The normal checks
+		cs, allowed = checkLoad(cfg, st, b, m, "")
+		// A forced load overrides only the green limit, and only under the ceiling
+		if !allowed && force {
+			// The same rule as the button and the dialog
+			if can, _ := forceCheck(cfg, st, b, m, cs); can {
+				// Allowed, and remembered as forced
+				allowed, forced = true, true
+				// The numbers for the log
+				usedAfter, ceiling = forceAfterGiB(cfg, b, m), forceCeilingGiB(cfg, st.PoolGiB)
+			}
+		}
 		// The slice the load will use: the smallest free one that holds the model
 		if row, ok := bestSlice(b.Plan, m.NeedGiB); ok {
 			// Its position
@@ -800,8 +867,19 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 		// Stop
 		return
 	}
+	// The name of the action in the audit log: a forced load has its own name
+	act := action + "-model"
+	// A forced load says so, with its numbers
+	extra := ""
+	// Forced
+	if forced {
+		// Its own name and numbers
+		act = "force-load-model"
+		// The numbers
+		extra = fmt.Sprintf(" used-after=%.1fGiB ceiling=%.1fGiB", usedAfter, ceiling)
+	}
 	// Record the action first: without a record nothing is changed
-	if aerr := auditf(cfg, "action=%s-model model=%s result=started", action, m.Name); aerr != nil {
+	if aerr := auditf(cfg, "action=%s model=%s%s result=started", act, m.Name, extra); aerr != nil {
 		// Let the locks go
 		lk.release()
 		// The model lock too
@@ -821,7 +899,7 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 	// Next number
 	s.jobSeq++
 	// The job
-	j := &Job{ID: s.jobSeq, Action: action, Model: m.Name, State: "running", Started: time.Now()}
+	j := &Job{ID: s.jobSeq, Action: action, Model: m.Name, State: "running", Started: time.Now(), Forced: forced}
 	// Make it the newest
 	s.job = j
 	// Release
@@ -830,6 +908,11 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 	started = true
 	// Give the change lock back now
 	s.busy.Unlock()
+	// A forced load says so at the top of its log
+	if forced {
+		// The first line
+		j.logf("FORCED LOAD: the green limit is overridden by you. About %.1f GiB will be in use after loading; the ceiling is %.1f GiB (red limit, and the reserve stays free).", usedAfter, ceiling)
+	}
 	// Run in the background
 	go func() {
 		// Give the model lock back at the end
@@ -845,7 +928,7 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 			runLoadJob(cfg, m, lk, j)
 		}
 		// Record how it ended (best effort: the action itself is already done)
-		auditf(cfg, "action=%s-model model=%s result=%s", action, m.Name, j.view().State)
+		auditf(cfg, "action=%s model=%s result=%s", act, m.Name, j.view().State)
 	}()
 	// Tell the page that the job runs
 	writeJSON(w, http.StatusOK, map[string]any{"started": true, "job": j.view()})
@@ -854,13 +937,19 @@ func (s *server) startModelJob(w http.ResponseWriter, r *http.Request, action, w
 // handleModelLoad starts a model after the typed word (changing)
 func (s *server) handleModelLoad(w http.ResponseWriter, r *http.Request) {
 	// Same steps for both actions
-	s.startModelJob(w, r, "load", loadWord)
+	s.startModelJob(w, r, "load", loadWord, false)
+}
+
+// handleModelForce loads a model past the green limit after the word force (changing); the ceiling and every other check still hold
+func (s *server) handleModelForce(w http.ResponseWriter, r *http.Request) {
+	// Same steps as a load, with the force rule
+	s.startModelJob(w, r, "load", forceWord, true)
 }
 
 // handleModelUnload stops a model after the typed word (changing)
 func (s *server) handleModelUnload(w http.ResponseWriter, r *http.Request) {
 	// Same steps for both actions
-	s.startModelJob(w, r, "unload", unloadWord)
+	s.startModelJob(w, r, "unload", unloadWord, false)
 }
 
 // quitDelay is how long the window waits after answering "close", so that the page receives the answer (tests make it tiny)
@@ -1235,6 +1324,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/model-load", s.guard(true, s.handleModelLoad))
 	// Unload a model (changing)
 	mux.HandleFunc("/api/model-unload", s.guard(true, s.handleModelUnload))
+	// Force load: a change, so it needs the same token and administrator rights as a load
+	mux.HandleFunc("/api/model-force", s.guard(true, s.handleModelForce))
 	mux.HandleFunc("/api/model-stop", s.guard(true, s.handleModelStop))
 	mux.HandleFunc("/api/quit", s.guard(true, s.handleQuit))
 	// Return the table

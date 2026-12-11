@@ -53,6 +53,10 @@ type Config struct {
 	ModelStartSeconds     int       `json:"modelStartSeconds"`     // longest wait for a loaded model to become ready
 	ModelStopSeconds      int       `json:"modelStopSeconds"`      // longest wait for an unloaded model to disappear
 	Aliases               string    `json:"aliases"`               // own names for workloads: key=Name pairs separated by semicolons; the key is a namespace or namespace/workload (empty: automatic short names only)
+	AllowForceLoad        bool      `json:"allowForceLoad"`        // true: the window may offer Force load for a model that only the green limit refuses (the red limit and the reserve still hold)
+	ForceOverheadPercent  float64   `json:"forceOverheadPercent"`  // share of a model's need added when Force load checks the ceiling: a real load used about 5 to 7 percent more than its need (measured 2026-12-11)
+	AlarmSound            bool      `json:"alarmSound"`            // true: the memory alarm also beeps (the red banner always shows)
+	AlarmFloorGiB         float64   `json:"alarmFloorGiB"`         // the alarm sounds while a model loads or unloads and less than this much memory is free (0 switches the alarm off)
 }
 
 // fileConfig is the settings as they may stand in a file: the current settings plus names of removed settings, which are read and ignored
@@ -103,6 +107,10 @@ func defaultConfig() Config {
 		ModelStartSeconds:     900,                                                                               // a model may take 15 minutes to load
 		ModelStopSeconds:      180,                                                                               // a model may take 3 minutes to stop
 		Aliases:               "",                                                                                // no own names: the window shows automatic short names
+		AllowForceLoad:        true,                                                                              // Force load may be offered (decision 2026-12-11); the user can switch it off
+		ForceOverheadPercent:  7,                                                                                 // measured: a 27B model used about 2 GiB (5 to 7 percent) more than its setting says
+		AlarmSound:            true,                                                                              // the alarm beeps (decision 2026-12-11)
+		AlarmFloorGiB:         15,                                                                                // alarm below 15 GiB free: memory jumped 7 GiB in 4 seconds while a model loaded (measured 2026-12-11)
 	}
 }
 
@@ -216,6 +224,16 @@ func (c Config) validate() error {
 			// Report the problem
 			return errors.New("names, paths and listenAddress must not be empty")
 		}
+	}
+	// The overhead is a share between 0 and 50 percent
+	if c.ForceOverheadPercent < 0 || c.ForceOverheadPercent > 50 {
+		// Report the problem
+		return errors.New("forceOverheadPercent must be between 0 and 50")
+	}
+	// The alarm floor must be a sensible number of GiB
+	if c.AlarmFloorGiB < 0 || c.AlarmFloorGiB > 1000 {
+		// Report the problem
+		return errors.New("alarmFloorGiB must be between 0 and 1000")
 	}
 	// The aliases must be readable
 	if _, err := parseAliases(c.Aliases); err != nil {

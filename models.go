@@ -64,6 +64,8 @@ type Model struct {
 	NeedGiB    float64 `json:"needGiB"`    // setting times the pool; 0 when unknown
 	CanLoad    bool    `json:"canLoad"`    // true when a load would pass every check right now (the window greys the Load buttons when false)
 	WhyNot     string  `json:"whyNot"`     // plain words for the user when CanLoad is false (empty otherwise)
+	CanForce   bool    `json:"canForce"`   // true when only the green limit refuses the load and the ceiling still holds: the window may offer Force load
+	ForceNote  string  `json:"forceNote"`  // plain words with the numbers of a forced load (empty when CanForce is false)
 	Label      string  `json:"label"`      // the readable name the window shows (an alias or the name); the name stays the key for every action
 }
 
@@ -704,6 +706,74 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 	return cs, true
 }
 
+// forceCeilingGiB is the most memory that may be in use after a forced load: the red limit, and the pool minus the reserve, whichever is smaller
+func forceCeilingGiB(cfg Config, poolGiB float64) float64 {
+	// The red limit as GiB
+	red := cfg.RedPercent / 100 * poolGiB
+	// The pool without the reserve (the reserve must always stay free)
+	rest := poolGiB - cfg.ReserveGiB
+	// The smaller one is the ceiling
+	return math.Min(red, rest)
+}
+
+// forceAfterGiB is the memory in use after a forced load: now, plus held-back memory, plus the model's need with its measured overhead, plus the margin
+func forceAfterGiB(cfg Config, b BudgetResult, m Model) float64 {
+	// The need grows by the overhead share (a real load used a little more than its setting says)
+	need := m.NeedGiB * (1 + cfg.ForceOverheadPercent/100)
+	// Everything together
+	return b.UsedGiB + cfg.HeldBackGiB + need + cfg.MarginGiB
+}
+
+// forceCheck says whether Force load may be offered for a stopped model that checkLoad refused (cs are its checks), with a plain note either way.
+// Force load overrides only the green limit: every other check must pass, and the memory after loading must stay under the ceiling.
+func forceCheck(cfg Config, st State, b BudgetResult, m Model, cs []ModelCheck) (bool, string) {
+	// Switched off in the settings, not stopped or size unknown: nothing to say
+	if !cfg.AllowForceLoad || m.State != "stopped" || m.NeedGiB <= 0 {
+		// Not offered
+		return false, ""
+	}
+	// Count the failed checks: only the two memory checks may fail
+	failed := 0
+	// Look at every check
+	for _, c := range cs {
+		// Only failures matter
+		if c.Status != "fail" {
+			// Next check
+			continue
+		}
+		// One more failure
+		failed++
+		// A failure of any other check (slot, lock, state) cannot be forced
+		if !strings.HasPrefix(c.Name, "Free memory covers") && !strings.HasPrefix(c.Name, "Memory zone") {
+			// Not offered, and nothing to explain here: the normal reason says it
+			return false, ""
+		}
+	}
+	// Nothing failed: a normal Load works, no force is needed
+	if failed == 0 {
+		// Not offered
+		return false, ""
+	}
+	// Memory in use after the load, with the measured overhead
+	after := forceAfterGiB(cfg, b, m)
+	// The ceiling
+	ceil := forceCeilingGiB(cfg, st.PoolGiB)
+	// The share of the pool after the load
+	pct := 0.0
+	// Avoid dividing by zero
+	if st.PoolGiB > 0 {
+		// Calculate
+		pct = 100 * after / st.PoolGiB
+	}
+	// Over the ceiling: say so in plain words (what the user can do is in the normal reason)
+	if after > ceil+1e-9 {
+		// The sentence
+		return false, fmt.Sprintf("Force load is not offered: after loading, about %.1f GiB (%.0f%%) would be in use (the model's need plus %.0f%% overhead) and only %.1f GiB may be (the red limit %.0f%%, and the %.0f GiB reserve must stay free). Freeing about %.1f GiB (unload a model or close other programs) would make it possible.", after, pct, cfg.ForceOverheadPercent, ceil, cfg.RedPercent, cfg.ReserveGiB, after-ceil)
+	}
+	// Offered: the numbers the user must accept
+	return true, fmt.Sprintf("After loading, about %.1f GiB (%.0f%%) would be in use (the model's need plus %.0f%% overhead), above the green limit (%.0f%%) but under the ceiling of %.1f GiB (the red limit %.0f%%, and the %.0f GiB reserve stays free). About %.1f GiB would stay free.", after, pct, cfg.ForceOverheadPercent, cfg.GreenPercent, ceil, cfg.RedPercent, cfg.ReserveGiB, st.PoolGiB-after)
+}
+
 // biggestRunning finds the workload that holds the most GPU memory (empty name when none shows memory)
 func biggestRunning(st State) (string, float64) {
 	// Nothing found yet
@@ -816,10 +886,22 @@ func applyCanLoad(cfg Config, st State, b BudgetResult, ms []Model, holder strin
 		ms[i].CanLoad = ok
 		// The words: empty when it can be loaded
 		ms[i].WhyNot = ""
+		// Force load is offered only after a refusal
+		ms[i].CanForce, ms[i].ForceNote = false, ""
 		// A refusal gets its reason
 		if !ok {
 			// Plain words
 			ms[i].WhyNot = plainLoadReason(cfg, st, b, ms[i], cs)
+			// Would a forced load be possible, and what does it mean in numbers
+			can, note := forceCheck(cfg, st, b, ms[i], cs)
+			// Offered: keep the numbers for the button and the dialog
+			if can {
+				// The numbers
+				ms[i].CanForce, ms[i].ForceNote = true, note
+			} else if note != "" {
+				// Not offered because of the ceiling: say it after the reason
+				ms[i].WhyNot += " " + note
+			}
 		}
 	}
 }
@@ -923,6 +1005,7 @@ type Job struct {
 	Ended   time.Time  // when it ended (zero while running)
 	Trail   []string   // the finished stages of an unload with their seconds, for the one-line progress in the window
 	Now     string     // the stage that is running now (empty when none)
+	Forced  bool       // true when the load was forced past the green limit
 }
 
 // JobView is what the page receives about a job
@@ -938,6 +1021,7 @@ type JobView struct {
 	Ended   string   `json:"ended"`   // end time as text, empty while running
 	Seconds int      `json:"seconds"` // how long the job ran (until now while it runs)
 	Steps   string   `json:"steps"`   // one line with the finished stages and the running one, for example "asked for 0 pods > pod gone after 6 s > waiting for GPU memory (19.8 GiB held)"
+	Forced  bool     `json:"forced"`  // true when the load was forced past the green limit
 }
 
 // logf adds one time-stamped line to the job
@@ -981,7 +1065,7 @@ func (j *Job) view() *JobView {
 	// Release at the end
 	defer j.mu.Unlock()
 	// Build the copy
-	v := &JobView{ID: j.ID, Action: j.Action, Model: j.Model, Models: append([]string{}, j.Models...), Closing: j.Closing, State: j.State, Lines: append([]string{}, j.Lines...), Started: j.Started.Format("15:04:05")}
+	v := &JobView{ID: j.ID, Action: j.Action, Model: j.Model, Models: append([]string{}, j.Models...), Closing: j.Closing, State: j.State, Lines: append([]string{}, j.Lines...), Started: j.Started.Format("15:04:05"), Forced: j.Forced}
 	// The stages: the finished ones, then the one that runs now
 	steps := append([]string{}, j.Trail...)
 	// The running stage comes last
