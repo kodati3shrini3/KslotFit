@@ -14,11 +14,16 @@
 html { font-size:15px; }
 html.large { font-size:18.6px; }
 /* The M / L text size switch at the top */
-.sizes { display:flex; margin-left:auto; }
-.sizes button { font:inherit; padding:4px 12px; border:1px solid var(--line); background:#fff; cursor:pointer; margin:0; }
-.sizes button:first-child { border-radius:5px 0 0 5px; }
-.sizes button:last-child { border-radius:0 5px 5px 0; border-left:none; }
-.sizes button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+/* The M / L switch: one box with a blue border (the blue of the theme) around both halves, the same height as the other header buttons */
+.sizes { display:flex; margin-left:auto; box-sizing:border-box; height:2.12rem; border:2px solid var(--blue); border-radius:6px; overflow:hidden; background:#fff; }
+/* Each half fills the box; no border of its own, so there is no double line in the middle */
+.sizes button { font:inherit; font-weight:600; min-width:2.6rem; padding:0 12px; border:none; border-radius:0; background:#fff; color:var(--blue); cursor:pointer; margin:0; height:100%; display:inline-flex; align-items:center; justify-content:center; line-height:1; }
+/* A thin blue line between the two halves */
+.sizes button:last-child { border-left:1px solid var(--blue); }
+/* The chosen half is filled in blue */
+.sizes button.on { background:var(--blue); color:#fff; }
+/* A keyboard focus ring that stays inside the box */
+.sizes button:focus-visible { outline:2px solid var(--blue); outline-offset:-4px; }
 /* The collapsible calculation section: its title line looks like the other headings */
 details > summary { font-size:1rem; font-weight:700; margin:18px 0 8px; cursor:pointer; }
 #calcbox > summary { padding:7px 12px; background:var(--band); border-left:2px solid var(--blue); border-radius:4px; }
@@ -58,7 +63,7 @@ header > button { margin-left:10px; }
 #quitbtn:focus-visible { outline:3px solid #c91525; outline-offset:2px; }
 #quitbtn:active { transform:translateY(1px); box-shadow:none; }
 /* The four controls on the right (M/L, Close KslotFit, Help, About) share one height, the height of the M / L switch (2.12 rem, so it grows with the text size) */
-header .sizes button, #quitbtn, #helpbtn, #aboutbtn { box-sizing:border-box; height:2.12rem; display:inline-flex; align-items:center; justify-content:center; padding-top:0; padding-bottom:0; line-height:1; }
+#quitbtn, #helpbtn, #aboutbtn { box-sizing:border-box; height:2.12rem; display:inline-flex; align-items:center; justify-content:center; padding-top:0; padding-bottom:0; line-height:1; }
 /* Small status labels */
 .badge { font-size:0.8rem; padding:2px 8px; border-radius:10px; border:1px solid var(--line); color:var(--muted); }
 /* Tab buttons */
@@ -166,6 +171,12 @@ button.closebtn:focus-visible { outline:3px solid #f1c4c0; outline-offset:2px; }
 .statemark.busy { color:var(--blue); }
 .statemark.ready { color:#1f5a38; margin-left:8px; }
 button.loadbtn:disabled, button.unloadbtn:disabled { opacity:0.5; cursor:not-allowed; }
+/* The reason under a greyed Load button: plain words, small, in the warning colour */
+.whynot { font-size:0.78rem; color:var(--amber); margin-top:3px; max-width:24rem; white-space:normal; line-height:1.25; }
+/* A free slot whose models cannot be loaded now: the plan marking stays but is muted, so it does not look available */
+.slicebox.boxwait { background:#f6f7f9; border-color:var(--line); border-width:1px; opacity:0.85; }
+#plan tr.boxwait td { background:#f6f7f9; }
+#plan tr.boxwait { outline:none; }
 .slicebox.boxdim { opacity:0.65; }
 .slicebox.boxbest { background:#e9f5ee; border-color:var(--green); }
 .slicebox.boxfit { border:2px solid var(--green); }
@@ -952,8 +963,8 @@ function stateMark(a, m) {
   const j = a.job && a.job.state === "running" && (a.job.model === m.name || (a.job.models || []).includes(m.name)) ? a.job : null;
   // Loading: pod wanted but not ready yet (or a load job is running)
   if (m.state === "starting" || (j && j.action === "load")) { const x = el("span", "statemark busy"); x.append(el("i", "spin"), "loading\u2026"); x.title = "The model is loading its weights; this can take several minutes. Unload is possible when it is ready."; return x; }
-  // Unloading: a stop job is running
-  if (j && j.action === "unload") { const x = el("span", "statemark busy"); x.append(el("i", "spin"), "unloading\u2026"); return x; }
+  // Unloading: a stop job is running, or the pod or its GPU memory is not gone yet (also when the unload was not started here)
+  if ((j && j.action === "unload") || m.state === "stopping") { const x = el("span", "statemark busy"); x.append(el("i", "spin"), "unloading\u2026"); x.title = "The model is stopped on paper, but its pod or its GPU memory is not gone yet. The slot is free only when this sign has gone."; return x; }
   // Ready: running with a ready pod
   if (m.state === "running") { const x = el("span", "statemark ready", "\u2713 ready"); x.title = "The model is loaded and ready to answer."; return x; }
   // Stopped: nothing to show
@@ -961,8 +972,23 @@ function stateMark(a, m) {
 }
 function modelBtn(a, action, name) {
   const b = el("button", "plain " + (action === "load" ? "loadbtn fit" : "unloadbtn"), (action === "load" ? "Load vLLM " : "Unload vLLM ") + name); b.type = "button"; b.style.cssText = "padding:2px 8px;margin:1px 4px 1px 0;font-size:0.8rem";
+  // The model this button is for (to read its state and the shared load rule)
+  const mm = (a.models || []).find(x => x.name === name);
   b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the KslotFit icon again and choose administrator") : "";
+  // Unload: nothing to do while the model is already unloading
+  if (action === "unload" && mm && mm.state === "stopping") { b.disabled = true; b.title = "The model is already unloading: wait until it shows stopped."; }
+  // Load: the same rule as the Load dialog; the reason is the button's tooltip and is also written beside it by loadWithReason
+  if (action === "load" && mm && !mm.canLoad) { b.disabled = true; b.title = mm.whyNot || "Not now."; }
   b.onclick = () => openModelDialog(action, name); return b;
+}
+// A Load button with its reason in plain words beside it when it is greyed because of the memory, the slots or another action
+function loadWithReason(a, m) {
+  // A wrapper that holds the button and the reason line
+  const w = el("span"); w.append(modelBtn(a, "load", m.name));
+  // The reason is shown only when the rule says no and the window itself would allow buttons (otherwise its own tooltip text applies)
+  if (!m.canLoad && m.whyNot && modelsOpen(a)) { const r = el("div", "whynot", m.whyNot); w.append(r); }
+  // Done
+  return w;
 }
 // The slots in size order (largest first, the rest included), each with its box size, its running model and the stopped models that fit its box
 function slotInfo(a) {
@@ -989,14 +1015,25 @@ function slotInfo(a) {
 // How a free box is marked: "best" (closest match for a model: subtle green fill), "fit" (only a larger match: green border) or "" (nothing fits)
 // The name of a box: its fixed number, "the rest" for the last one, "extra" for a workload that no box holds
 const boxName = si => si.no > 0 ? "Slot " + si.no + (si.row.Kind === "remainder" || si.row.Rest ? " (the rest)" : "") : "Extra";
-const boxKind = si => si.best.length ? "best" : si.fits.length ? "fit" : "";
+const boxKind = si => si.fits.length && !si.fits.some(m => m.canLoad) ? "wait" : si.best.length ? "best" : si.fits.length ? "fit" : "";
 // The one button of a slot: Unload for a running model, Load for a free box with a fitting model (grey when nothing fits)
 function slotButton(a, si) {
   if (si.row.Kind === "running") { if (!si.model) return null; const u = modelBtn(a, "unload", si.model.name); u.textContent = "Unload vLLM"; const wrap = el("span"); wrap.append(u); const mk = stateMark(a, si.model); if (mk) wrap.append(mk); return wrap; }
   if (!si.fits.length) return null;
+  // The models of this slot that pass the shared load rule now (the same rule as the Load dialog)
+  const ok = si.fits.filter(m => m.canLoad);
   const b = el("button", "plain loadbtn " + boxKind(si), "Load vLLM..."); b.type = "button"; b.style.cssText = "padding:2px 10px;font-size:0.8rem";
   b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the KslotFit icon again and choose administrator") : "";
-  b.onclick = () => openModelDialog("load", si.fits[0].name, si.fits.map(m => m.name)); return b;
+  // No model of this slot can be loaded now: grey the button and say why in plain words
+  if (!ok.length) { b.disabled = true; b.title = si.fits[0].whyNot || "Not now."; }
+  // The dialog offers only the models that can be loaded now
+  b.onclick = () => openModelDialog("load", (ok[0] || si.fits[0]).name, ok.map(m => m.name));
+  // The button, and under it the reason when it is greyed because of the rule
+  const w = el("span"); w.append(b);
+  // The reason line (the first model's reason; it names the memory or slot problem)
+  if (!ok.length && si.fits[0].whyNot && modelsOpen(a)) w.append(el("div", "whynot", si.fits[0].whyNot));
+  // Done
+  return w;
 }
 // The text of the "fits this box" column: the closest matches in bold, the larger-box matches in grey
 function fitText(si) {
@@ -1012,10 +1049,10 @@ function drawModels(a) {
   else if (!(a.models || []).length) box.append(el("div", "msg info", "No vLLM models found (selector: " + a.config.vllmSelector + ")."));
   else {
     // The Stop vLLM button: unload several models at once, optionally closing the window
-    const on = a.models.filter(m => m.state !== "stopped").length, sb = el("button", "plain unloadbtn", "Stop vLLM..."); sb.type = "button"; sb.style.cssText = "margin:0 0 6px;padding:3px 12px";
+    const on = a.models.filter(m => m.state === "running" || m.state === "starting").length, sb = el("button", "plain unloadbtn", "Stop vLLM..."); sb.type = "button"; sb.style.cssText = "margin:0 0 6px;padding:3px 12px";
     sb.disabled = !modelsOpen(a) || !on; sb.title = !modelsOpen(a) ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the KslotFit icon again and choose administrator") : !on ? "no model is running" : "Unload all models, or choose which ones, and close the window afterwards"; sb.onclick = () => openStopDialog("stop"); box.append(sb);
     const tb = el("table"); tb.innerHTML = "<tr><th>Model</th><th>State</th><th>Memory setting</th><th>Needs</th><th>Action</th></tr>";
-    a.models.forEach(m => { const tr = el("tr"); [m.name, m.state, m.setting > 0 ? m.setting.toFixed(2) : "unknown", m.needGiB > 0 ? n1(m.needGiB) + " GiB" : "unknown"].forEach(v => tr.append(el("td", "", v))); const td = el("td"); td.append(m.state === "stopped" ? modelBtn(a, "load", m.name) : modelBtn(a, "unload", m.name)); const mk2 = stateMark(a, m); if (mk2) td.append(mk2); tr.append(td); tb.append(tr); });
+    a.models.forEach(m => { const tr = el("tr"); [m.name, m.state === "stopping" ? "stopping (unloading)" : m.state, m.setting > 0 ? m.setting.toFixed(2) : "unknown", m.needGiB > 0 ? n1(m.needGiB) + " GiB" : "unknown"].forEach(v => tr.append(el("td", "", v))); const td = el("td"); td.append(m.state === "stopped" ? loadWithReason(a, m) : modelBtn(a, "unload", m.name)); const mk2 = stateMark(a, m); if (mk2) td.append(mk2); tr.append(td); tb.append(tr); });
     box.append(tb);
   }
   // The newest job: one line while it runs, and the log to unfold
@@ -1025,7 +1062,7 @@ function drawModels(a) {
   jl.className = "msg " + (j.state === "running" ? "info" : j.state === "done" ? "pass" : "fail");
   const many = (j.models || []).length > 1, what = many ? j.models.length + " models" : j.model, close = j.closing ? " The window closes when all have stopped." : "";
   if (j.state === "done" && j.closing) { jl.textContent = "Stopped " + what + " at " + j.ended + ". The window closes in a few seconds: you can close this browser tab. To start it again use the desktop icon, or run: sudo kslotfit gui"; jd.hidden = false; $("joblog").textContent = j.lines.join("\n"); return; }
-  jl.textContent = j.state === "running" ? word + " " + (many ? j.model + " (" + what + " chosen)" : j.model) + " (since " + j.started + "): " + last1 + close : j.state === "done" ? (j.action === "load" ? "Loaded " : "Unloaded ") + what + " at " + j.ended : (j.action === "load" ? "Load" : "Unload") + " of " + what + " did not finish: see the log";
+  jl.textContent = j.state === "running" ? word + " " + (many ? j.model + " (" + what + " chosen)" : j.model) + " (since " + j.started + ", " + j.seconds + " s): " + (j.steps || last1) + close : j.state === "done" ? (j.action === "load" ? "Loaded " : "Unloaded ") + what + " at " + j.ended + " (took " + j.seconds + " s)" + (j.action === "load" ? "" : ". The pod and its GPU memory are gone. The model files stay on disk, so the next load is fast.") : (j.action === "load" ? "Load" : "Unload") + " of " + what + " did not finish: see the log";
   jd.hidden = false; $("joblog").textContent = j.lines.join("\n");
 }
 // Open the Load / Unload dialog: fetch the checks first, nothing changes until the word is typed

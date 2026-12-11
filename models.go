@@ -59,9 +59,106 @@ type Model struct {
 	Instance   string  `json:"instance"`   // value of its instance label (finds its pods)
 	Wanted     int     `json:"wanted"`     // pods that are wanted now
 	Ready      int     `json:"ready"`      // pods that are ready now
-	State      string  `json:"state"`      // running, starting or stopped
+	State      string  `json:"state"`      // running, starting, stopping (unloading, not gone yet) or stopped
 	Setting    float64 `json:"setting"`    // memory setting (a share of the pool); 0 when it cannot be read
 	NeedGiB    float64 `json:"needGiB"`    // setting times the pool; 0 when unknown
+	CanLoad    bool    `json:"canLoad"`    // true when a load would pass every check right now (the window greys the Load buttons when false)
+	WhyNot     string  `json:"whyNot"`     // plain words for the user when CanLoad is false (empty otherwise)
+}
+
+// unloadHold remembers the models whose unload job still waits for the pod and the GPU memory to be gone
+var unloadHold = struct {
+	mu    sync.Mutex      // protects the set
+	names map[string]bool // model names that are held
+}{names: map[string]bool{}}
+
+// setUnloadHold marks a model as still unloading (on) or as done (off)
+func setUnloadHold(name string, on bool) {
+	// Protect the set
+	unloadHold.mu.Lock()
+	// Release at the end
+	defer unloadHold.mu.Unlock()
+	// Mark or clear
+	if on {
+		// Still unloading
+		unloadHold.names[name] = true
+	} else {
+		// Done
+		delete(unloadHold.names, name)
+	}
+}
+
+// isUnloadHeld tells whether an unload job of this model still waits
+func isUnloadHeld(name string) bool {
+	// Protect the set
+	unloadHold.mu.Lock()
+	// Release at the end
+	defer unloadHold.mu.Unlock()
+	// Is it in the set
+	return unloadHold.names[name]
+}
+
+// podsOfModel lists the GPU pods that belong to a model: its namespace, and a pod name that starts with the Deployment name
+func podsOfModel(st State, m Model) []GpuPod {
+	// The pods to hand back
+	var out []GpuPod
+	// Look at every GPU pod
+	for _, p := range st.Pods {
+		// Same namespace as the model
+		if p.Namespace != m.Name {
+			// Next pod
+			continue
+		}
+		// A pod of the Deployment has the Deployment name in front (an unknown Deployment matches the whole namespace)
+		if m.Deployment == "" || strings.HasPrefix(p.Name, m.Deployment+"-") {
+			// Keep it
+			out = append(out, p)
+		}
+	}
+	// The list
+	return out
+}
+
+// applyStopping turns a model whose pods are wanted at 0 into "stopping" while a pod of it still exists or its unload job still waits
+func applyStopping(ms []Model, st State) {
+	// Look at every model
+	for i := range ms {
+		// Only a model that is stopped on paper can still be unloading
+		if ms[i].State != "stopped" {
+			// Next model
+			continue
+		}
+		// A job of ours still waits for it
+		busy := isUnloadHeld(ms[i].Name)
+		// A pod that is not gone yet (a closing pod still has the phase Running)
+		for _, p := range podsOfModel(st, ms[i]) {
+			// Running or waiting pods count
+			if p.Phase == "Running" || p.Phase == "Pending" {
+				// Still there
+				busy = true
+			}
+		}
+		// Say so
+		if busy {
+			// Unloading is not finished
+			ms[i].State = "stopping"
+		}
+	}
+}
+
+// listModelsNow reads the models and marks the ones that are still unloading (needs the live state)
+func listModelsNow(cfg Config, st State) ([]Model, error) {
+	// Read the models
+	ms, err := listModels(cfg, st.PoolGiB)
+	// A failed list is an error
+	if err != nil {
+		// Report it
+		return nil, err
+	}
+	// Mark the ones that are still unloading
+	applyStopping(ms, st)
+	// Hand them back
+	return ms, nil
 }
 
 // modelState turns wanted and ready pods into a word (same as model_state in the scripts)
@@ -514,8 +611,14 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 	add := func(name, detail, status string) { cs = append(cs, ModelCheck{name, detail, status}) }
 	// 1. The model must be stopped
 	if m.State != "stopped" {
-		// Already on
-		add("Model is stopped", "it is "+m.State+" already", "fail")
+		// Still unloading: say so in plain words
+		if m.State == "stopping" {
+			// The pod or its memory is not gone yet
+			add("Model is stopped", "it is still unloading: its pod or its GPU memory is not gone yet", "fail")
+		} else {
+			// Already on
+			add("Model is stopped", "it is "+m.State+" already", "fail")
+		}
 	} else {
 		// Fine
 		add("Model is stopped", "yes", "ok")
@@ -598,6 +701,121 @@ func checkLoad(cfg Config, st State, b BudgetResult, m Model, holder string) ([]
 	return cs, true
 }
 
+// biggestRunning finds the workload that holds the most GPU memory (empty name when none shows memory)
+func biggestRunning(st State) (string, float64) {
+	// Nothing found yet
+	name, gib := "", 0.0
+	// Look at every running workload that shows memory
+	for _, p := range st.Pods {
+		// A bigger one replaces the biggest so far
+		if p.Phase == "Running" && p.MemGiB > gib {
+			// The namespace is the name the window shows
+			name, gib = p.Namespace, p.MemGiB
+		}
+	}
+	// The biggest
+	return name, gib
+}
+
+// plainLoadReason tells in plain words why a model cannot be loaded now (first the issue, then what to do); empty when it can be loaded
+func plainLoadReason(cfg Config, st State, b BudgetResult, m Model, cs []ModelCheck) string {
+	// A model that is not stopped has its own reasons
+	switch m.State {
+	// Unloading is not finished
+	case "stopping":
+		// Wait
+		return "Not now: " + m.Name + " is still unloading. Its pod or its GPU memory is not gone yet. Wait until it shows stopped."
+	// Loading
+	case "starting":
+		// Wait
+		return "Not now: " + m.Name + " is loading."
+	// Running
+	case "running":
+		// Nothing to load
+		return "Not now: " + m.Name + " is running already."
+	}
+	// The first failed check decides
+	for _, c := range cs {
+		// Only failures count
+		if c.Status != "fail" {
+			// Next check
+			continue
+		}
+		// Pick the words by the check
+		switch {
+		// Not enough free memory
+		case strings.HasPrefix(c.Name, "Free memory covers"):
+			// What the running workloads hold together
+			running := 0.0
+			// Add them up
+			for _, p := range st.Pods {
+				// Only running workloads count
+				if p.Phase == "Running" {
+					// Add its memory
+					running += p.MemGiB
+				}
+			}
+			// What the load asks from the free memory
+			ask := m.NeedGiB + cfg.MarginGiB
+			// Unloading everything would not help: the limit itself is too small for this model
+			if b.FreeGiB+running+1e-9 < ask {
+				// Name the limit that decides
+				limit := fmt.Sprintf("the green zone limit (greenPercent %.0f%%)", cfg.GreenPercent)
+				// The reserve decides when its room is the smaller one
+				if b.RoomReserveGiB < b.RoomGreenGiB {
+					// Name the reserve
+					limit = fmt.Sprintf("the memory reserve (reserveGiB %.0f GiB)", cfg.ReserveGiB)
+				}
+				// The sentence: the issue first, then what can be done
+				return fmt.Sprintf("Not now: at most %.1f GiB can be used for new workloads under %s, and %s needs %.1f GiB. Unloading running models will not help. Raise the limit in Settings, or use a smaller model.", math.Max(0, b.FreeGiB+running), limit, m.Name, ask)
+			}
+			// Name the biggest user of memory when it is big enough to matter
+			who := ""
+			// The biggest running workload
+			if n, g := biggestRunning(st); n != "" && g >= 1 {
+				// Say it first
+				who = fmt.Sprintf("%s holds %.0f GiB, ", n, g)
+			}
+			// The sentence
+			return fmt.Sprintf("Not now: %sonly %.1f GiB are free and %s needs %.1f GiB. Unload a running model first.", who, math.Max(0, b.FreeGiB), m.Name, m.NeedGiB)
+		// The memory zone would be left
+		case strings.HasPrefix(c.Name, "Memory zone"):
+			// The sentence with the check's own numbers
+			return "Not now: loading " + m.Name + " would leave the green memory zone (" + c.Detail + "). Unload a running model first."
+		// No free slot
+		case strings.HasPrefix(c.Name, "A free slot"):
+			// The sentence
+			return "Not now: every slot is in use (" + c.Detail + "). Unload a running workload first."
+		// Another action runs
+		case strings.HasPrefix(c.Name, "No other vLLM action"):
+			// The sentence
+			return "Not now: " + c.Detail + ". Wait until it finishes."
+		}
+		// Any other failure: show the check
+		return "Not now: " + c.Name + ": " + c.Detail + "."
+	}
+	// Nothing failed
+	return ""
+}
+
+// applyCanLoad sets CanLoad and WhyNot of every model with the same checks as the Load dialog (one rule, so buttons and dialog agree)
+func applyCanLoad(cfg Config, st State, b BudgetResult, ms []Model, holder string) {
+	// Every model
+	for i := range ms {
+		// The same checks as the dialog and the load handler
+		cs, ok := checkLoad(cfg, st, b, ms[i], holder)
+		// The answer
+		ms[i].CanLoad = ok
+		// The words: empty when it can be loaded
+		ms[i].WhyNot = ""
+		// A refusal gets its reason
+		if !ok {
+			// Plain words
+			ms[i].WhyNot = plainLoadReason(cfg, st, b, ms[i], cs)
+		}
+	}
+}
+
 // sliceOf names the slice that a model holds in the plan ("not matched to a slot" when none)
 func sliceOf(plan []PlanRow, model string) string {
 	// Look at the running rows
@@ -625,6 +843,9 @@ func checkUnload(cfg Config, st State, plan []PlanRow, m Model, holder string) (
 	if m.State == "stopped" {
 		// Nothing to stop
 		add("Model is running or starting", "it is stopped already", "fail")
+	} else if m.State == "stopping" {
+		// Already on its way down
+		add("Model is running or starting", "it is unloading already: wait until it shows stopped", "fail")
 	} else {
 		// Fine
 		add("Model is running or starting", m.State, "ok")
@@ -692,6 +913,8 @@ type Job struct {
 	Lines   []string   // the log lines (the newest 300)
 	Started time.Time  // when it began
 	Ended   time.Time  // when it ended (zero while running)
+	Trail   []string   // the finished stages of an unload with their seconds, for the one-line progress in the window
+	Now     string     // the stage that is running now (empty when none)
 }
 
 // JobView is what the page receives about a job
@@ -705,6 +928,8 @@ type JobView struct {
 	Lines   []string `json:"lines"`   // log lines
 	Started string   `json:"started"` // start time as text
 	Ended   string   `json:"ended"`   // end time as text, empty while running
+	Seconds int      `json:"seconds"` // how long the job ran (until now while it runs)
+	Steps   string   `json:"steps"`   // one line with the finished stages and the running one, for example "asked for 0 pods > pod gone after 6 s > waiting for GPU memory (19.8 GiB held)"
 }
 
 // logf adds one time-stamped line to the job
@@ -732,6 +957,8 @@ func (j *Job) finish(ok bool) {
 	j.State = map[bool]string{true: "done", false: "failed"}[ok]
 	// The end time
 	j.Ended = time.Now()
+	// No stage runs any more
+	j.Now = ""
 }
 
 // view copies the job for the page
@@ -747,13 +974,41 @@ func (j *Job) view() *JobView {
 	defer j.mu.Unlock()
 	// Build the copy
 	v := &JobView{ID: j.ID, Action: j.Action, Model: j.Model, Models: append([]string{}, j.Models...), Closing: j.Closing, State: j.State, Lines: append([]string{}, j.Lines...), Started: j.Started.Format("15:04:05")}
-	// Add the end time when there is one
-	if !j.Ended.IsZero() {
-		// Show it
-		v.Ended = j.Ended.Format("15:04:05")
+	// The stages: the finished ones, then the one that runs now
+	steps := append([]string{}, j.Trail...)
+	// The running stage comes last
+	if j.Now != "" {
+		// Add it
+		steps = append(steps, j.Now)
 	}
+	// One line
+	v.Steps = strings.Join(steps, " > ")
+	// How long it ran: until the end, or until now while it runs
+	end := time.Now()
+	// A finished job has its own end
+	if !j.Ended.IsZero() {
+		// Show the end time and use it
+		v.Ended, end = j.Ended.Format("15:04:05"), j.Ended
+	}
+	// Whole seconds
+	v.Seconds = int(end.Sub(j.Started).Seconds())
 	// The copy
 	return v
+}
+
+// stage records that a stage of the job has finished (done) and which one runs now (next); both are plain words for the window
+func (j *Job) stage(done, next string) {
+	// Protect the fields
+	j.mu.Lock()
+	// Release at the end
+	defer j.mu.Unlock()
+	// A finished stage joins the trail
+	if done != "" {
+		// Keep it
+		j.Trail = append(j.Trail, done)
+	}
+	// The stage that runs now
+	j.Now = next
 }
 
 // rounds turns a wait in seconds into a number of checks (one check per 5 seconds when loading, per 3 when stopping)
@@ -801,12 +1056,56 @@ func runLoadJob(cfg Config, m Model, lk *vllmLock, j *Job) {
 	j.finish(false)
 }
 
-// stopModel stops one model and waits until its pods are gone (same steps as stop_model); it logs but does not end the job
+// gpuHeldBy tells how much GPU memory the given pods hold now and whether any GPU process still carries one of their ids
+func gpuHeldBy(st State, uids map[string]bool) (float64, bool) {
+	// Memory held and a flag for a process that is still there
+	held, alive := 0.0, false
+	// Look at every GPU process
+	for _, pr := range st.Procs {
+		// A process of one of the pods
+		if pr.PodUID != "" && uids[pr.PodUID] {
+			// It still holds memory
+			held += pr.MemGiB
+			// And it is alive
+			alive = true
+		}
+	}
+	// The result
+	return held, alive
+}
+
+// stopModel stops one model and waits until its pods are gone and their GPU processes have let go of the memory (same first steps as stop_model); it logs but does not end the job
 func stopModel(cfg Config, m Model, lk *vllmLock, j *Job) bool {
 	// Show the model in the lock file
 	lk.setModel(m.Name)
 	// Heading
 	j.logf("=== Stopping vLLM: %s ===", m.Name)
+	// A new model starts with a fresh list of stages (a stop of several models goes one after the other)
+	j.mu.Lock()
+	// Forget the stages of the model before
+	j.Trail, j.Now = nil, ""
+	// Release
+	j.mu.Unlock()
+	// The start of this model's stop, for the seconds in the stages
+	t0 := time.Now()
+	// Seconds since the start, as text for the stages
+	since := func() string { return fmt.Sprintf("%d s", int(time.Since(t0).Seconds())) }
+	// Remember the pods and the memory they hold before they go (without the state the later memory test is skipped)
+	uids, heldBefore := map[string]bool{}, 0.0
+	// Read the state
+	if st, err := readState(cfg); err == nil {
+		// Every pod of the model
+		for _, p := range podsOfModel(st, m) {
+			// Keep its id and add its memory
+			uids[p.UID], heldBefore = true, heldBefore+p.MemGiB
+		}
+	}
+	// The model counts as unloading until the end of this function, whatever happens
+	setUnloadHold(m.Name, true)
+	// Clear the mark at the end
+	defer setUnloadHold(m.Name, false)
+	// The first stage: asking for 0 pods
+	j.stage("", "asking for 0 pods")
 	// Ask for 0 pods
 	if err := scaleModel(cfg, m, 0); err != nil {
 		// The scale failed
@@ -814,26 +1113,72 @@ func stopModel(cfg Config, m Model, lk *vllmLock, j *Job) bool {
 		// Not stopped
 		return false
 	}
-	// Check every 3 seconds for up to modelStopSeconds
-	for i := 0; i < rounds(cfg.ModelStopSeconds, 3); i++ {
+	// The ask is done: the pod is closing now
+	j.stage("asked for 0 pods ("+since()+")", "waiting for the pod to close")
+	// Step 1: wait for the pods; check every 3 seconds for up to modelStopSeconds
+	gone := false
+	// The checks
+	for i := 0; i < rounds(cfg.ModelStopSeconds, 3) && !gone; i++ {
 		// Pods left
 		left := podsLeft(cfg, m)
 		// One status line
 		j.logf("%s pods left: %d", m.Name, left)
-		// None left: done
+		// None left: this step is done
 		if left == 0 {
-			// Report
-			j.logf("=== STOPPED: %s ===", m.Name)
-			// Stopped
-			return true
+			// Remember it
+			gone = true
+		} else {
+			// Say how many pods are left and for how long
+			j.stage("", fmt.Sprintf("waiting for the pod to close (pods left: %d, %s)", left, since()))
+			// Wait before the next check
+			time.Sleep(modelStopPoll)
 		}
-		// Wait before the next check
-		time.Sleep(modelStopPoll)
 	}
-	// Still closing: Kubernetes finishes it by itself
-	j.logf("STILL STOPPING after %d s. Kubernetes finishes it by itself; nothing was forced.", cfg.ModelStopSeconds)
-	// Not stopped in time
-	return false
+	// The pods did not go in time
+	if !gone {
+		// Still closing: Kubernetes finishes it by itself
+		j.logf("STILL STOPPING after %d s. Kubernetes finishes it by itself; nothing was forced.", cfg.ModelStopSeconds)
+		// Not stopped in time
+		return false
+	}
+	// The pod is gone
+	j.stage("pod gone after "+since(), "")
+	// Step 2: wait until no GPU process of the pods is left, so that the memory is really free (skipped when the pods held nothing or the state cannot be read)
+	if len(uids) > 0 && heldBefore > 0 {
+		// A fresh wait of the same length
+		for i := 0; i < rounds(cfg.ModelStopSeconds, 3); i++ {
+			// Read the state again
+			st, err := readState(cfg)
+			// A state that cannot be read: look again
+			if err == nil {
+				// What the old pods still hold
+				held, alive := gpuHeldBy(st, uids)
+				// One status line
+				j.logf("%s GPU memory still held: %.1f GiB", m.Name, held)
+				// No process left: the memory is free
+				if !alive {
+					// Report both facts
+					j.logf("=== STOPPED: %s: pod gone, GPU memory free again (about %.1f GiB freed) ===", m.Name, heldBefore)
+					// The last stage
+					j.stage(fmt.Sprintf("GPU memory free after %s (about %.1f GiB)", since(), heldBefore), "")
+					// Stopped
+					return true
+				}
+				// Say how much memory is still held
+				j.stage("", fmt.Sprintf("waiting for the GPU memory (%.1f GiB still held, %s)", held, since()))
+			}
+			// Wait before the next check
+			time.Sleep(modelStopPoll)
+		}
+		// The pod is gone but a process still holds memory: say it plainly
+		j.logf("POD GONE, BUT GPU MEMORY NOT FREE after %d s. A process of %s still holds GPU memory. Check nvidia-smi on the machine; nothing was forced.", cfg.ModelStopSeconds, m.Name)
+		// Not fully unloaded
+		return false
+	}
+	// Nothing to wait for: the pods held no GPU memory
+	j.logf("=== STOPPED: %s: pod gone (it held no GPU memory) ===", m.Name)
+	// Stopped
+	return true
 }
 
 // runUnloadJob stops one model and ends the job
@@ -929,7 +1274,7 @@ func applyModelNeeds(in *BudgetInput, st State, ms []Model) {
 // budgetWithModels calculates the budget with the models' needs applied (a model list that cannot be read only costs the box matching)
 func budgetWithModels(cfg Config, st State) (BudgetResult, error) {
 	// Read the models; a failure is not fatal here
-	ms, _ := listModels(cfg, st.PoolGiB)
+	ms, _ := listModelsNow(cfg, st)
 	// The plain input
 	in := budgetInputFrom(cfg, st)
 	// Add the needs
