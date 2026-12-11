@@ -37,6 +37,7 @@ type GpuPod struct {
 	Slots     int     // GPU slots the pod asks for
 	Restarts  int     // sum of container restarts
 	MemGiB    float64 // GPU memory measured for this pod (0 when unknown)
+	Label     string  // the readable name the window shows (an alias or the short name); the real names above are never changed
 }
 
 // GpuProc describes one process that uses GPU memory
@@ -651,6 +652,8 @@ func readState(cfg Config) (State, error) {
 	}
 	// Fill the totals
 	summarise(&st)
+	// Give every pod its readable name
+	labelPods(cfg, &st)
 	// Return the full picture
 	return st, nil
 }
