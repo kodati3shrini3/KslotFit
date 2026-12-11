@@ -483,6 +483,7 @@ const TIPS = {
   configMapKey: ["Data key inside the ConfigMap that contains the replicas line.", "A wrong key: KslotFit finds no replicas line and refuses.", "Default any."],
   daemonSetName: ["Name of the device plugin DaemonSet that is restarted after a change.", "A wrong name: the restart fails and the change is rolled back.", "Default nvidia-device-plugin-daemonset."],
   resourceName: ["Kubernetes resource name of one GPU slot.", "A wrong name: slots in use are counted as zero.", "Default nvidia.com/gpu."],
+  aliases: ["Your own readable names for workloads, shown in the window. The real names are never changed.", "Format: key=Name pairs separated by semicolons. The key is a namespace, or namespace/workload (the pod name without its random ending). A workload key wins over a namespace key. Letters, digits, spaces and - _ . ( ) only, up to 40 characters.", "my-namespace/my-cache=Cache service; other-namespace=Other app: the window shows Cache service and Other app instead of the long pod names. Empty: automatic short names."],
   listenAddress: ["Address and port of this window.", "Used at the next start only. Keep 127.0.0.1 so only this machine can open it.", "127.0.0.1:8762 opens at that address in the browser on this machine."],
   commandTimeoutSeconds: ["Longest wait for one kubectl or nvidia-smi call.", "Shorter: a slow cluster looks broken. Longer: a hanging call blocks longer.", "30: a call that takes 31 seconds is stopped."],
   rolloutTimeoutSeconds: ["Longest wait for the device plugin restart to finish.", "Shorter: a slow restart counts as failed and rolls back. Longer: more patience.", "300: waits up to 5 minutes."],
@@ -523,6 +524,7 @@ const HELP = {
   configMapKey: "Data key inside the ConfigMap",
   daemonSetName: "Name of the device plugin DaemonSet",
   resourceName: "Kubernetes resource name of a GPU slot",
+  aliases: "Own readable names for workloads (key=Name; key=Name)",
   listenAddress: "Address of this window (used at the next start)",
   commandTimeoutSeconds: "Longest wait for one kubectl or nvidia-smi call (seconds)",
   rolloutTimeoutSeconds: "Longest wait for the device plugin restart (seconds)",
@@ -692,6 +694,10 @@ function sparkline(values, red) {
   // Return the finished line
   return g;
 }
+// The readable name of a model: its alias or its name (the name stays the key for every action)
+const mname = m => (m && (m.label || m.name)) || "";
+// The readable name of a pod from its full "namespace/pod" name (an alias, or the short name without the random ending); the full name when the pod is unknown
+function podName(a, full) { const p = ((a.state && a.state.Pods) || []).find(q => q.Namespace + "/" + q.Name === full); return p && p.Label ? p.Label : full; }
 // Draw the GPU gauges and the slot gauges
 function drawGauges(a) {
   // Take the parts of the picture
@@ -736,7 +742,7 @@ function drawGauges(a) {
       // Memory gauge of the pod: its GPU memory as a share of the pool
       const share = 100 * p.MemGiB / (s.PoolGiB || 1);
       // Build both gauges
-      inner = [cg, gauge("", share, gib(p.MemGiB), n1(share) + " % of pool, " + p.Namespace + " (" + p.Phase + ")", null, null, "mem")];
+      inner = [cg, gauge("", share, gib(p.MemGiB), n1(share) + " % of pool, " + (p.Label || p.Namespace) + " (" + p.Phase + ")", null, null, "mem")];
     }
     // A box that does not fit the free memory now
     else if (si && !si.isSlot) inner = [gauge("", null, "no room", "not enough free memory now", null, null)];
@@ -751,9 +757,9 @@ function drawGauges(a) {
       if (boxKind(si)) box.classList.add("box" + boxKind(si)); if (!si.isSlot) box.classList.add("boxdim");
       const foot = el("div"); foot.style.cssText = "padding:6px 10px 8px;text-align:center";
       // Used: the model in bold; free: a quiet chip
-      const who = si.model ? si.model.name : p ? p.Namespace : "", top = who ? el("div", "", "IN USE: " + who) : el("span", "chip", si.isSlot ? "free" : "does not fit now");
+      const who = si.model ? mname(si.model) : p ? (p.Label || p.Namespace) : "", top = who ? el("div", "", "IN USE: " + who) : el("span", "chip", si.isSlot ? "free" : "does not fit now");
       if (who) top.style.cssText = "font-weight:700;color:#1f5a38;margin-bottom:3px"; else top.style.cssText = "margin:0 0 3px;padding:1px 9px;font-size:0.75rem;letter-spacing:0;background:#eef0f3;color:var(--muted)";
-      const small = el("div", "", p ? n1(p.MemGiB) + " GiB held, size " + n1(si.box) + " GiB" : "size " + n1(si.box) + " GiB" + (!si.isSlot ? (si.anyFit ? ": not enough free memory now" : ": no installed model fits") : si.best.length ? ": closest match for " + si.best[0].name : si.fits.length ? ": " + si.fits[0].name + " fits, slot is larger" : ": no installed model fits")); small.style.cssText = "font-size:0.8rem;color:var(--muted);margin-bottom:4px";
+      const small = el("div", "", p ? n1(p.MemGiB) + " GiB held, size " + n1(si.box) + " GiB" : "size " + n1(si.box) + " GiB" + (!si.isSlot ? (si.anyFit ? ": not enough free memory now" : ": no installed model fits") : si.best.length ? ": closest match for " + mname(si.best[0]) : si.fits.length ? ": " + mname(si.fits[0]) + " fits, slot is larger" : ": no installed model fits")); small.style.cssText = "font-size:0.8rem;color:var(--muted);margin-bottom:4px";
       foot.append(top, small); const bt = slotButton(a, si); if (bt) foot.append(bt); box.append(foot);
     }
     sg.append(box);
@@ -877,7 +883,7 @@ function drawPlan(a) {
     // The slot number is its place in the size order (largest first, the rest included); a workload that no slot holds is "extra"
     const slot = r.Slice > 0 ? "Slot " + r.Slice + (r.Rest ? " (the rest)" : "") : "Extra";
     // The name by kind
-    const who = r.Kind === "running" ? r.Name + " (running)" : r.Kind === "planned" ? "planned workload" : "the rest (remainder)";
+    const who = r.Kind === "running" ? podName(a, r.Name) + " (running)" : r.Kind === "planned" ? "planned workload" : "the rest (remainder)";
     // Planned size and measured memory, with dashes when not known
     const plan = r.PlannedGiB > 0 ? n1(r.PlannedGiB) + " GiB" : "\u2013", meas = r.Kind === "running" ? n1(r.MeasuredGiB) + " GiB" : "\u2013";
     // Memory kept: running = growth room + margin; planned = size + margin
@@ -914,7 +920,7 @@ function noSlotRow(a, m) {
   // The explanation cell
   const why = el("td"), line = (label, text) => { const d = el("div"); d.append(el("b", "", label + " "), text); d.style.marginBottom = "3px"; return d; };
   // What is going on (the same for both cases)
-  why.append(line("What this means:", m.name + " needs " + n1(m.needGiB) + " GiB, and every slot is smaller" + (big > 0 ? " (the biggest is " + n1(big) + " GiB)" : "") + ". The plan has no slot for it."));
+  why.append(line("What this means:", mname(m) + " needs " + n1(m.needGiB) + " GiB, and every slot is smaller" + (big > 0 ? " (the biggest is " + n1(big) + " GiB)" : "") + ". The plan has no slot for it."));
   if (canRun) {
     // It can still be loaded: it runs in a slot called Extra, outside the plan
     why.append(line("If you load it now:", "it still works. It runs in its own slot called Extra, and " + n1(free) + " GiB are free, enough for " + n1(ask) + " GiB (its need plus the margin). The plan does not reserve room for Extra, so it can take memory that other slots were planned to get."));
@@ -929,7 +935,7 @@ function noSlotRow(a, m) {
   const act = el("td"), bt = el("button", "plain", "Open slot sizes"); bt.type = "button"; bt.style.cssText = "padding:2px 10px;font-size:0.8rem"; bt.title = "Opens Settings at the slot sizes. Click the red pen there to edit them."; bt.onclick = openSlotSizes; act.append(bt);
   // The line: slot "No slot", the model, dashes for sizes that do not exist, what it asks, the result
   const tr = el("tr"); tr.className = "noslot"; tr.style.background = "#fdf6e7";
-  ["No slot", m.name + " (stopped)", "–", "–", n1(ask) + " GiB (incl. " + n1(margin) + " margin)", "no slot is big enough"].forEach(v => tr.append(el("td", "", v)));
+  ["No slot", mname(m) + " (stopped)", "–", "–", n1(ask) + " GiB (incl. " + n1(margin) + " margin)", "no slot is big enough"].forEach(v => tr.append(el("td", "", v)));
   tr.append(why, act); return tr;
 }
 // Plain advice under the slot plan: a stopped model that fits several slots (a model that fits none has its own "No slot" line)
@@ -947,7 +953,7 @@ function drawPlanNotes(a) {
     // Fits several slots: say so, and what happens when it runs
     const names = holds.map(r => "Slot " + r.Slice + (r.Kind === "remainder" ? " (the rest)" : ""));
     if (holds.length > 1 && info.some(si => si.fits.includes(m))) {
-      line.className = "msg"; line.textContent = m.name + " (" + n1(m.needGiB) + " GiB) fits " + names.join(" and ") + ". Loading it takes whichever slot is free; once it runs, the plan counts it in the smallest of your typed slots that holds it.";
+      line.className = "msg"; line.textContent = mname(m) + " (" + n1(m.needGiB) + " GiB) fits " + names.join(" and ") + ". Loading it takes whichever slot is free; once it runs, the plan counts it in the smallest of your typed slots that holds it.";
       box.append(line);
     }
   });
@@ -971,7 +977,7 @@ function stateMark(a, m) {
   return null;
 }
 function modelBtn(a, action, name) {
-  const b = el("button", "plain " + (action === "load" ? "loadbtn fit" : "unloadbtn"), (action === "load" ? "Load vLLM " : "Unload vLLM ") + name); b.type = "button"; b.style.cssText = "padding:2px 8px;margin:1px 4px 1px 0;font-size:0.8rem";
+  const b = el("button", "plain " + (action === "load" ? "loadbtn fit" : "unloadbtn"), (action === "load" ? "Load vLLM " : "Unload vLLM ") + (((a.models || []).find(x => x.name === name) || {}).label || name)); b.type = "button"; b.style.cssText = "padding:2px 8px;margin:1px 4px 1px 0;font-size:0.8rem";
   // The model this button is for (to read its state and the shared load rule)
   const mm = (a.models || []).find(x => x.name === name);
   b.disabled = !modelsOpen(a); b.title = b.disabled ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the KslotFit icon again and choose administrator") : "";
@@ -1039,7 +1045,7 @@ function slotButton(a, si) {
 function fitText(si) {
   if (si.row.Kind === "running") return si.model ? "its own memory setting holds it" : "not a vLLM model";
   if (!si.fits.length) return "none: no stopped model fits this slot";
-  const t = el("span"); si.fits.forEach((m, i) => { const best = si.best.includes(m), x = el(best ? "b" : "span", "", m.name + " needs " + n1(m.needGiB) + " GiB (" + m.setting.toFixed(2) + "): " + (best ? "closest match" : "fits, slot is larger")); if (!best) x.style.color = "var(--muted)"; t.append(i ? el("br") : "", x); });
+  const t = el("span"); si.fits.forEach((m, i) => { const best = si.best.includes(m), x = el(best ? "b" : "span", "", mname(m) + " needs " + n1(m.needGiB) + " GiB (" + m.setting.toFixed(2) + "): " + (best ? "closest match" : "fits, slot is larger")); if (!best) x.style.color = "var(--muted)"; t.append(i ? el("br") : "", x); });
   return t;
 }
 // The models card: one line per installed model, and the progress of the newest job
@@ -1052,7 +1058,7 @@ function drawModels(a) {
     const on = a.models.filter(m => m.state === "running" || m.state === "starting").length, sb = el("button", "plain unloadbtn", "Stop vLLM..."); sb.type = "button"; sb.style.cssText = "margin:0 0 6px;padding:3px 12px";
     sb.disabled = !modelsOpen(a) || !on; sb.title = !modelsOpen(a) ? (a.root ? "not possible now (install first, or a job is running)" : "administrator needed: open the KslotFit icon again and choose administrator") : !on ? "no model is running" : "Unload all models, or choose which ones, and close the window afterwards"; sb.onclick = () => openStopDialog("stop"); box.append(sb);
     const tb = el("table"); tb.innerHTML = "<tr><th>Model</th><th>State</th><th>Memory setting</th><th>Needs</th><th>Action</th></tr>";
-    a.models.forEach(m => { const tr = el("tr"); [m.name, m.state === "stopping" ? "stopping (unloading)" : m.state, m.setting > 0 ? m.setting.toFixed(2) : "unknown", m.needGiB > 0 ? n1(m.needGiB) + " GiB" : "unknown"].forEach(v => tr.append(el("td", "", v))); const td = el("td"); td.append(m.state === "stopped" ? loadWithReason(a, m) : modelBtn(a, "unload", m.name)); const mk2 = stateMark(a, m); if (mk2) td.append(mk2); tr.append(td); tb.append(tr); });
+    a.models.forEach(m => { const tr = el("tr"); [mname(m), m.state === "stopping" ? "stopping (unloading)" : m.state, m.setting > 0 ? m.setting.toFixed(2) : "unknown", m.needGiB > 0 ? n1(m.needGiB) + " GiB" : "unknown"].forEach(v => tr.append(el("td", "", v))); const td = el("td"); td.append(m.state === "stopped" ? loadWithReason(a, m) : modelBtn(a, "unload", m.name)); const mk2 = stateMark(a, m); if (mk2) td.append(mk2); tr.append(td); tb.append(tr); });
     box.append(tb);
   }
   // The newest job: one line while it runs, and the log to unfold
@@ -1077,7 +1083,7 @@ async function openModelDialog(action, name, cands) {
 // Fetch and show the checks of the chosen model; first = true also prepares the dialog
 async function runModelChecks(first) {
   const action = mdAction, name = mdName, load = action === "load", word = load ? "load" : "unload"; mdAllowed = false;
-  $("mtitle").textContent = (load ? "Load vLLM: " : "Unload vLLM: ") + name; $("minfo").replaceChildren(el("div", "msg info", "Checking...")); $("mchecks").replaceChildren(); $("mwhat").textContent = ""; $("mmsg").textContent = "";
+  $("mtitle").textContent = (load ? "Load vLLM: " : "Unload vLLM: ") + (((((typeof last !== "undefined" && last) || {}).models || []).find(x => x.name === name) || {}).label || name); $("minfo").replaceChildren(el("div", "msg info", "Checking...")); $("mchecks").replaceChildren(); $("mwhat").textContent = ""; $("mmsg").textContent = "";
   $("mwordlabel").innerHTML = "Type <b>" + word + "</b> to continue"; $("mword").value = ""; $("mword").placeholder = "type: " + word; $("mok").disabled = true; if (first) $("mdlg").showModal();
   let r; try { r = await api("/api/model-check?action=" + action + "&name=" + encodeURIComponent(name)); } catch (e) { $("minfo").replaceChildren(el("div", "msg fail", "KslotFit is not answering")); return; }
   if (r.error) { $("minfo").replaceChildren(el("div", "msg fail", r.error)); return; }
@@ -1135,7 +1141,7 @@ async function openStopDialog(mode) {
     const note = el("small", "", " checking requests\u2026"); note.style.color = "var(--muted)"; note.dataset.name = m.name;
     // The slot the model holds, from the live plan (the same name as in the cards and the table)
     const pr = ((last && last.budget && last.budget.Plan) || []).find(r => r.Kind === "running" && String(r.Name).split("/")[0] === m.name && r.Slice > 0), where = pr ? "Slot " + pr.Slice + (pr.Rest ? " (the rest)" : "") + ": " : "";
-    row.append(cb, " " + where + m.name + " (" + m.state + ", needs " + n1(m.needGiB) + " GiB)", note); list.append(row);
+    row.append(cb, " " + where + mname(m) + " (" + m.state + ", needs " + n1(m.needGiB) + " GiB)", note); list.append(row);
   });
   stopUi(); $("sdlg").showModal();
   // The requests being answered per model (read only)
@@ -1244,7 +1250,7 @@ function drawPerf(a) {
   // Fill the pod table
   const pods = $("pods"); pods.replaceChildren();
   // One row per GPU pod
-  (s.Pods || []).forEach(p => { const tr = el("tr"); [p.Namespace + "/" + p.Name, p.Phase, p.Slots, p.Restarts, gib(p.MemGiB)].forEach(v => tr.append(el("td", "", String(v)))); pods.append(tr); });
+  (s.Pods || []).forEach(p => { const tr = el("tr"); [p.Label || p.Namespace + "/" + p.Name, p.Phase, p.Slots, p.Restarts, gib(p.MemGiB)].forEach((v, i) => { const td = el("td", "", String(v)); if (i === 0) td.title = "Full name: " + p.Namespace + "/" + p.Name; tr.append(td); }); pods.append(tr); });
   // Say so when there is no GPU pod
   if (!(s.Pods || []).length) { const tr = el("tr"); const td = el("td", "", "no workload asks for a GPU slot"); td.colSpan = 5; tr.append(td); pods.append(tr); }
   // Monitor mode: list the GPU processes (there are no pods to show)
@@ -1303,6 +1309,7 @@ function buildForm(a) {
     ["Safety checks before a change", ["requireRollbackProof", "idleUtilPercent", "loadSampleSeconds", "minFreeDiskMiB", "verifyLabel"]],
     ["Waiting and timeouts", ["settleSeconds", "commandTimeoutSeconds", "rolloutTimeoutSeconds", "refreshSeconds"]],
     ["Where things are in Kubernetes", ["namespace", "configMapName", "configMapKey", "daemonSetName", "resourceName"]],
+    ["Names shown in the window", ["aliases"]],
     ["Window, backups, log and tools", ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath"]]
   ];
   // Settings that no section names

@@ -64,6 +64,7 @@ type Model struct {
 	NeedGiB    float64 `json:"needGiB"`    // setting times the pool; 0 when unknown
 	CanLoad    bool    `json:"canLoad"`    // true when a load would pass every check right now (the window greys the Load buttons when false)
 	WhyNot     string  `json:"whyNot"`     // plain words for the user when CanLoad is false (empty otherwise)
+	Label      string  `json:"label"`      // the readable name the window shows (an alias or the name); the name stays the key for every action
 }
 
 // unloadHold remembers the models whose unload job still waits for the pod and the GPU memory to be gone
@@ -157,6 +158,8 @@ func listModelsNow(cfg Config, st State) ([]Model, error) {
 	}
 	// Mark the ones that are still unloading
 	applyStopping(ms, st)
+	// Give every model its readable name
+	labelModels(cfg, ms)
 	// Hand them back
 	return ms, nil
 }
@@ -709,8 +712,13 @@ func biggestRunning(st State) (string, float64) {
 	for _, p := range st.Pods {
 		// A bigger one replaces the biggest so far
 		if p.Phase == "Running" && p.MemGiB > gib {
-			// The namespace is the name the window shows
+			// The readable name when there is one, else the namespace
 			name, gib = p.Namespace, p.MemGiB
+			// A label wins
+			if p.Label != "" {
+				// Use it
+				name = p.Label
+			}
 		}
 	}
 	// The biggest
@@ -724,15 +732,15 @@ func plainLoadReason(cfg Config, st State, b BudgetResult, m Model, cs []ModelCh
 	// Unloading is not finished
 	case "stopping":
 		// Wait
-		return "Not now: " + m.Name + " is still unloading. Its pod or its GPU memory is not gone yet. Wait until it shows stopped."
+		return "Not now: " + nameOf(m) + " is still unloading. Its pod or its GPU memory is not gone yet. Wait until it shows stopped."
 	// Loading
 	case "starting":
 		// Wait
-		return "Not now: " + m.Name + " is loading."
+		return "Not now: " + nameOf(m) + " is loading."
 	// Running
 	case "running":
 		// Nothing to load
-		return "Not now: " + m.Name + " is running already."
+		return "Not now: " + nameOf(m) + " is running already."
 	}
 	// The first failed check decides
 	for _, c := range cs {
@@ -767,7 +775,7 @@ func plainLoadReason(cfg Config, st State, b BudgetResult, m Model, cs []ModelCh
 					limit = fmt.Sprintf("the memory reserve (reserveGiB %.0f GiB)", cfg.ReserveGiB)
 				}
 				// The sentence: the issue first, then what can be done
-				return fmt.Sprintf("Not now: at most %.1f GiB can be used for new workloads under %s, and %s needs %.1f GiB. Unloading running models will not help. Raise the limit in Settings, or use a smaller model.", math.Max(0, b.FreeGiB+running), limit, m.Name, ask)
+				return fmt.Sprintf("Not now: at most %.1f GiB can be used for new workloads under %s, and %s needs %.1f GiB. Unloading running models will not help. Raise the limit in Settings, or use a smaller model.", math.Max(0, b.FreeGiB+running), limit, nameOf(m), ask)
 			}
 			// Name the biggest user of memory when it is big enough to matter
 			who := ""
@@ -777,11 +785,11 @@ func plainLoadReason(cfg Config, st State, b BudgetResult, m Model, cs []ModelCh
 				who = fmt.Sprintf("%s holds %.0f GiB, ", n, g)
 			}
 			// The sentence
-			return fmt.Sprintf("Not now: %sonly %.1f GiB are free and %s needs %.1f GiB. Unload a running model first.", who, math.Max(0, b.FreeGiB), m.Name, m.NeedGiB)
+			return fmt.Sprintf("Not now: %sonly %.1f GiB are free and %s needs %.1f GiB. Unload a running model first.", who, math.Max(0, b.FreeGiB), nameOf(m), m.NeedGiB)
 		// The memory zone would be left
 		case strings.HasPrefix(c.Name, "Memory zone"):
 			// The sentence with the check's own numbers
-			return "Not now: loading " + m.Name + " would leave the green memory zone (" + c.Detail + "). Unload a running model first."
+			return "Not now: loading " + nameOf(m) + " would leave the green memory zone (" + c.Detail + "). Unload a running model first."
 		// No free slot
 		case strings.HasPrefix(c.Name, "A free slot"):
 			// The sentence

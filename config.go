@@ -52,6 +52,7 @@ type Config struct {
 	VllmLockFile          string    `json:"vllmLockFile"`          // lock file shared with the Start/Stop vLLM icons; empty = the folder of the user who ran sudo
 	ModelStartSeconds     int       `json:"modelStartSeconds"`     // longest wait for a loaded model to become ready
 	ModelStopSeconds      int       `json:"modelStopSeconds"`      // longest wait for an unloaded model to disappear
+	Aliases               string    `json:"aliases"`               // own names for workloads: key=Name pairs separated by semicolons; the key is a namespace or namespace/workload (empty: automatic short names only)
 }
 
 // fileConfig is the settings as they may stand in a file: the current settings plus names of removed settings, which are read and ignored
@@ -101,6 +102,7 @@ func defaultConfig() Config {
 		VllmLockFile:          "",                                                                                // empty: find the lock file of the Start/Stop vLLM icons
 		ModelStartSeconds:     900,                                                                               // a model may take 15 minutes to load
 		ModelStopSeconds:      180,                                                                               // a model may take 3 minutes to stop
+		Aliases:               "",                                                                                // no own names: the window shows automatic short names
 	}
 }
 
@@ -214,6 +216,11 @@ func (c Config) validate() error {
 			// Report the problem
 			return errors.New("names, paths and listenAddress must not be empty")
 		}
+	}
+	// The aliases must be readable
+	if _, err := parseAliases(c.Aliases); err != nil {
+		// Report the problem
+		return errors.New("aliases: " + err.Error())
 	}
 	// All settings are sensible
 	return nil
