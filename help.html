@@ -7,47 +7,76 @@
 <title>KslotFit Help</title>
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Colour theme: read the choice saved by the window (light or dark; a first visit follows the computer's setting) before the page is painted -->
+<script>try { var th = localStorage.getItem("kslotfit.theme"); if (th !== "dark" && th !== "light") th = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; document.documentElement.dataset.theme = th; if (localStorage.getItem("kslotfit.size") === "L") document.documentElement.classList.add("large"); } catch (e) { }</script>
 <style>
 /* Colours and fonts (the same as the KslotFit window) */
-:root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --text:#2b3542; --muted:#66717f; --blue:#3b6bc0; --band:#e7eef9; --navy:#142c55; --green:#3e8f5f; --amber:#b7791f; }
+:root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --text:#2b3542; --muted:#66717f; --blue:#3b6bc0; --band:#e7eef9; --navy:#142c55; --green:#3e8f5f; --amber:#b7791f; --ctl:#142c55; --btn:#fff; --lane-odd:#f4f6f9; --box-line:#1d2733; --arrow:#4a5360; }
+/* Dark theme: the same names with dark values */
+html[data-theme="dark"] { color-scheme:dark; --bg:#11151b; --card:#1a212b; --line:#2f3a48; --text:#e5eaf1; --muted:#9aa7b8; --blue:#6b9be8; --band:#232d3b; --navy:#8fb2ee; --green:#4fb07a; --amber:#e0a050; --ctl:#4a78c8; --btn:#222b37; --lane-odd:#1f2733; --box-line:#9fb0c4; --arrow:#aab6c6; }
+/* The light theme tells the browser to draw its own controls in light colours */
+html { color-scheme:light; }
+html[data-theme="dark"] { color-scheme:dark; }
 /* Base text size */
 html { font-size:15px; }
+html.large { font-size:18.6px; }
 /* Page look */
 body { margin:0; font:1rem/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
 /* The white card that holds the whole help */
-main { max-width:68rem; margin:20px auto; padding:18px 24px 24px; background:var(--card); border:1px solid var(--line); border-radius:8px; position:relative; }
+main { margin:20px; padding:18px 24px 24px; background:var(--card); border:1px solid var(--line); border-radius:8px; position:relative; }
 /* The logo and the title */
-main img.logo { height:2.3rem; width:auto; display:block; margin-bottom:6px; }
+main img.logo { height:2.3rem; width:auto; display:block; }
+/* The program icon and the logo side by side, the icon at the far left */
+.brandrow { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+/* The icon picture has an empty edge, so it is drawn a little larger than the logo to look as high */
+main img.appicon { height:2.75rem; margin:-0.225rem 0; }
 h1 { font-size:1.4rem; margin:8px 0 4px; }
 .lead { color:var(--muted); font-size:0.85rem; margin:0 0 14px; }
-/* Round back button at the top right */
-#back { position:absolute; right:18px; top:18px; width:2rem; height:2rem; border-radius:50%; border:1px solid var(--muted); background:#fff; cursor:pointer; font-size:1rem; }
+/* The controls at the top right: the theme switch and the round back button */
+.topright { position:absolute; right:18px; top:18px; display:flex; align-items:center; gap:10px; }
+/* The light / dark theme switch: the same look as in the window */
+.seg { display:inline-flex; flex:0 0 auto; box-sizing:border-box; height:2.12rem; border:2px solid var(--ctl); border-radius:6px; overflow:hidden; background:var(--btn); }
+.seg button { font:inherit; min-width:2.6rem; padding:0 12px; border:none; border-radius:0; background:var(--btn); color:var(--ctl); cursor:pointer; margin:0; height:100%; display:inline-flex; align-items:center; justify-content:center; line-height:1; }
+.seg button + button { border-left:1px solid var(--ctl); }
+.seg button.on { background:var(--ctl); color:#fff; }
+.seg button:focus-visible { outline:2px solid var(--ctl); outline-offset:-4px; }
+.seg svg { width:1.05rem; height:1.05rem; display:block; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+/* The round back button: a drawn arrow in the middle of a circle (a text arrow looked small and off-centre) */
+#back { box-sizing:border-box; width:2.12rem; height:2.12rem; padding:0; border-radius:50%; border:2px solid var(--ctl); background:var(--btn); color:var(--ctl); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+#back svg { width:1.1rem; height:1.1rem; display:block; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+#back:hover, #back:focus-visible { background:var(--ctl); color:#fff; }
+#back:focus-visible { outline:3px solid var(--ctl); outline-offset:2px; }
 /* One topic: a banded line you click to open */
 details.topic { border-left:3px solid transparent; }
 details.topic:nth-of-type(even) > summary { background:var(--band); }
-details.topic[open] { border-left-color:var(--blue); margin-bottom:10px; }
+details.topic[open] { border-left-color:var(--ctl); margin-bottom:10px; }
 details.topic > summary { padding:7px 12px; font-weight:700; cursor:pointer; border-radius:4px; }
 /* The words of a topic: what it is for, and what to do afterwards */
 .intro, .after { font-size:0.85rem; margin:10px 12px; }
 .after { color:var(--muted); }
 .after b { color:var(--text); }
 /* The swimlane: lanes are columns, steps are boxes, arrows join step n to step n+1 */
-.sw { position:relative; margin:8px 12px 12px; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:#fff; }
+.sw { position:relative; margin:8px 12px 12px; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--card); }
 .sw .lane { position:absolute; top:0; bottom:0; }
-.sw .lane.odd { background:#f4f6f9; }
+.sw .lane.odd { background:var(--lane-odd); }
 .sw .lane b { display:block; text-align:center; padding-top:12px; font-size:0.95rem; }
-.sw .box { position:absolute; box-sizing:border-box; padding:7px 9px; border:1.5px solid #1d2733; border-radius:8px; background:#fff; font-size:0.82rem; line-height:1.3; text-align:center; }
+.sw .box { position:absolute; box-sizing:border-box; padding:7px 9px; border:1.5px solid var(--box-line); border-radius:8px; background:var(--card); font-size:0.82rem; line-height:1.3; text-align:center; }
 .sw svg { position:absolute; left:0; top:0; pointer-events:none; }
 /* Buttons at the bottom */
 .bottom { margin-top:14px; }
-.bottom button { font:inherit; font-size:0.85rem; padding:4px 14px; border:1px solid var(--muted); border-radius:14px; background:#fff; cursor:pointer; }
+.bottom button { font:inherit; font-size:0.85rem; padding:4px 14px; border:1px solid var(--muted); border-radius:14px; background:var(--btn); color:var(--text); cursor:pointer; }
 </style>
 </head>
 <body>
 <main>
   <!-- Back: closes this tab when KslotFit opened it, otherwise goes to the window -->
-  <button id="back" type="button" title="Back to KslotFit">&#8592;</button>
-  <img class="logo" src="/assets/kslotfit-logo.png" alt="KslotFit">
+  <div class="topright">
+    <!-- Colour theme switch (the same choice as in the window): a sun for the light theme, a moon for the dark theme -->
+    <div class="seg" id="themesw" role="group" aria-label="Colour theme"><button type="button" id="themeLight" class="on" title="Light theme" aria-label="Light theme" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button><button type="button" id="themeDark" title="Dark theme" aria-label="Dark theme" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></div>
+    <!-- Back: a drawn arrow -->
+    <button id="back" type="button" title="Back to KslotFit" aria-label="Back to KslotFit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg></button>
+  </div>
+  <div class="brandrow"><img class="logo appicon" src="/assets/kslotfit-icon.png" alt=""><img class="logo" src="/assets/kslotfit-logo.png" alt="KslotFit"></div>
   <h1>Help</h1>
   <p class="lead">Click a topic to open a diagram of what happens, step by step. The topics follow the order in which you use KslotFit: set it up first, then use it every day, then change and undo things.</p>
   <div id="topics"></div>
@@ -238,12 +267,12 @@ function drawSwim(host, t) {
   const svg = document.createElementNS(ns, "svg"); svg.setAttribute("width", W); svg.setAttribute("height", total);
   // One arrow head shared by all arrows
   const defs = document.createElementNS(ns, "defs"), mk = document.createElementNS(ns, "marker"); mk.setAttribute("id", "ah"); mk.setAttribute("markerWidth", "9"); mk.setAttribute("markerHeight", "9"); mk.setAttribute("refX", "7"); mk.setAttribute("refY", "4.5"); mk.setAttribute("orient", "auto");
-  const tip = document.createElementNS(ns, "path"); tip.setAttribute("d", "M0,0 L9,4.5 L0,9 z"); tip.setAttribute("fill", "#4a5360"); mk.append(tip); defs.append(mk); svg.append(defs);
+  const tip = document.createElementNS(ns, "path"); tip.setAttribute("d", "M0,0 L9,4.5 L0,9 z"); tip.setAttribute("fill", "var(--arrow)"); mk.append(tip); defs.append(mk); svg.append(defs);
   // From the bottom middle of a box down, across, and down into the top middle of the next box
   for (let i = 0; i + 1 < boxes.length; i++) {
     const a = boxes[i], b = boxes[i + 1], x1 = a.offsetLeft + a.offsetWidth / 2, y1 = a.offsetTop + a.offsetHeight, x2 = b.offsetLeft + b.offsetWidth / 2, y2 = b.offsetTop, ym = (y1 + y2) / 2;
     const p = document.createElementNS(ns, "path"); p.setAttribute("d", x1 === x2 ? "M" + x1 + "," + y1 + " V" + y2 : "M" + x1 + "," + y1 + " V" + ym + " H" + x2 + " V" + y2);
-    p.setAttribute("fill", "none"); p.setAttribute("stroke", "#4a5360"); p.setAttribute("stroke-width", "2"); p.setAttribute("marker-end", "url(#ah)"); svg.append(p);
+    p.setAttribute("fill", "none"); p.setAttribute("stroke", "var(--arrow)"); p.setAttribute("stroke-width", "2"); p.setAttribute("marker-end", "url(#ah)"); svg.append(p);
   }
   host.append(svg);
 }
@@ -261,10 +290,28 @@ TOPICS.forEach(t => {
   // Draw when opened (a closed box has no width)
   d.addEventListener("toggle", () => { if (d.open) drawSwim(sw, t); });
   d._redraw = () => { if (d.open) drawSwim(sw, t); };
+  // The width of the box can change without a window resize (for example when the scroll bar appears after a topic opens): draw again whenever the width really changes
+  let lastW = 0;
+  new ResizeObserver(() => { if (d.open && sw.clientWidth > 0 && sw.clientWidth !== lastW) { lastW = sw.clientWidth; drawSwim(sw, t); } }).observe(sw);
   list.append(d);
 });
 // Draw the open diagrams again when the window size or the zoom changes
 window.addEventListener("resize", () => list.querySelectorAll("details.topic").forEach(d => d._redraw()));
+// Colour theme: light or dark; the choice is shared with the window through this browser
+function setTheme(theme) {
+  // Only two values exist
+  const t = theme === "dark" ? "dark" : "light";
+  // The style block reads this attribute
+  document.documentElement.dataset.theme = t;
+  // The chosen half is filled in
+  document.getElementById("themeLight").classList.toggle("on", t === "light"); document.getElementById("themeDark").classList.toggle("on", t === "dark");
+  document.getElementById("themeLight").setAttribute("aria-pressed", String(t === "light")); document.getElementById("themeDark").setAttribute("aria-pressed", String(t === "dark"));
+}
+// A click remembers the choice and applies it
+document.getElementById("themeLight").onclick = () => { try { localStorage.setItem("kslotfit.theme", "light"); } catch (e) { } setTheme("light"); };
+document.getElementById("themeDark").onclick = () => { try { localStorage.setItem("kslotfit.theme", "dark"); } catch (e) { } setTheme("dark"); };
+// Show the theme that the head script chose
+setTheme(document.documentElement.dataset.theme);
 // Back: close this tab when KslotFit opened it; otherwise go to the window
 const back = () => { window.close(); setTimeout(() => { location.href = "/"; }, 200); };
 document.getElementById("back").onclick = back; document.getElementById("back2").onclick = back;

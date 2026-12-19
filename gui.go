@@ -40,7 +40,7 @@ var helpHTML string
 
 // assetFiles holds the logos shown in the window (KslotFit, the termGate Consulting logo and the tab icon)
 //
-//go:embed assets/kslotfit-logo.png assets/termgate-logo.png assets/favicon.png
+//go:embed assets/kslotfit-logo.png assets/termgate-logo.png assets/favicon.png assets/kslotfit-icon.png
 var assetFiles embed.FS
 
 // applyWord and rollbackWord are the words the user must type in the window
@@ -151,7 +151,7 @@ func (s *server) guard(changing bool, h http.HandlerFunc) http.HandlerFunc {
 }
 
 // assetNames are the only files the window serves besides the page (a fixed list, so no other path can be asked for)
-var assetNames = map[string]bool{"kslotfit-logo.png": true, "termgate-logo.png": true, "favicon.png": true}
+var assetNames = map[string]bool{"kslotfit-logo.png": true, "termgate-logo.png": true, "favicon.png": true, "kslotfit-icon.png": true}
 
 // handleAsset serves one of the logo files
 func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
