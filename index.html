@@ -46,6 +46,11 @@ header h1.brand img { height:2.3rem; width:auto; display:block; }
 /* The program icon (the same picture as the desktop icon) sits before the logo, as high as the logo, with a little room to its right */
 header h1.brand img.appicon { height:2.75rem; margin:-0.225rem 2px -0.225rem 0; }
 header h1.brand .sub { font-size:0.8rem; font-weight:400; color:var(--muted); white-space:nowrap; }
+/* The tag line and the role tag under it, stacked */
+header h1.brand .subcol { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
+/* The role tag: the same pill shape as the COMPUTE and MEMORY tags, but black text on the yellow of the logo, so the role is seen at once; it stays hidden until the role is known */
+.rolechip { display:inline-block; padding:1px 9px; border-radius:9px; font-size:0.667rem; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; white-space:nowrap; background:#f4b400; color:#000; }
+.rolechip:empty { display:none; }
 /* The controls on the right stay together in one group; when the window is narrow the whole group moves to the next line instead of being squeezed */
 .hdractions { display:flex; flex:0 0 auto; align-items:center; gap:8px; margin-left:auto; }
 /* About button: only the three colours of the KslotFit logo (red #c91525, yellow #f4b400, navy #142c55) and white; same size as the Close button (same font, padding and border; both are 9.2 text widths wide) */
@@ -155,6 +160,11 @@ body.monitor .monitoronly { display:block; }
 table { border-collapse:collapse; width:100%; font-size:0.933rem; }
 th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
 th { color:var(--muted); font-weight:600; }
+/* The data-source banner under the top bar: it is always visible, cannot be closed and says where the facts on the screen come from */
+.srcbanner { margin:10px 20px 0; padding:8px 12px; border:1px solid var(--notice-line); border-left:4px solid var(--blue); border-radius:6px; background:var(--notice-bg); font-size:0.9rem; }
+.srcbanner.warn { border-left-color:var(--amber); }
+.srcbanner b { font-weight:700; }
+.srcbanner small { color:var(--muted); margin-left:6px; white-space:nowrap; }
 /* Message lines with symbols */
 .msg { margin:4px 0; }
 /* An empty message line shows no symbol */
@@ -254,6 +264,12 @@ button.forcebtn:disabled { border-color:#e5b4b0; color:#c9a09c; cursor:not-allow
 .tipicon:hover .tip, .tipicon:focus .tip { display:block; }
 .tip b { color:#93c5fd; }
 /* Tooltip under the mode badge: opens on hover or keyboard focus */
+/* The facts on the About page: a label column and a value column */
+.aboutinfo { display:grid; grid-template-columns:9rem 1fr; gap:6px 12px; font-size:0.867rem; margin-bottom:8px; }
+.aboutinfo .k { color:var(--muted); font-weight:600; }
+.aboutinfo code { display:block; margin:4px 0; padding:4px 6px; background:var(--band); border-radius:4px; user-select:all; }
+/* The termGate logo is a link: no underline, no outline box except for keyboard focus */
+#aboutdlg a.logolink { display:inline-block; line-height:0; border-radius:6px; }
 .badge.hastip { position:relative; cursor:help; }
 .badge .tip { display:none; position:absolute; left:0; top:calc(100% + 6px); z-index:30; width:24rem; padding:8px 10px; border-radius:6px; background:#2d3748; color:#fff; font-size:0.8rem; line-height:1.45; text-align:left; box-shadow:0 4px 14px rgba(0,0,0,.3); white-space:normal; }
 .badge.hastip:hover .tip, .badge.hastip:focus .tip { display:block; }
@@ -285,10 +301,7 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
 <!-- Top bar: name, version and whether changes are possible -->
 <header>
   <!-- The product logo with its one-line subtitle (the h1 keeps the name for screen readers) -->
-  <h1 class="brand"><img class="appicon" src="/assets/kslotfit-icon.png" alt=""><img src="/assets/kslotfit-logo.png" alt="KslotFit"><span class="sub">GPU slots for K3s pods</span></h1>
-  <span class="badge" id="ver"></span>
-  <span class="badge hastip" id="mode" tabindex="0"><span id="modetext"></span><span class="tip" id="modetip"></span></span>
-  <span class="badge" id="inst"></span>
+  <h1 class="brand"><img class="appicon" src="/assets/kslotfit-icon.png" alt=""><img src="/assets/kslotfit-logo.png" alt="KslotFit"><span class="subcol"><span class="sub">GPU slots for K3s pods</span><span class="rolechip" id="rolechip"></span></span></h1>
   <!-- The controls on the right, kept together: text size, colour theme, Close, Help, About -->
   <div class="hdractions">
     <!-- Text size switch: M (medium) or L (large, 24 percent larger) -->
@@ -306,6 +319,9 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
   </div>
 </header>
 
+<!-- Where the facts come from: always shown, to every user, and filled by the script from the answer of the program -->
+<div class="srcbanner" id="srcbanner" role="note"><b id="srclead"></b> <span id="srctext"></span><small id="srctime"></small></div>
+
 <!-- Tab buttons -->
 <nav>
   <button data-tab="perf" class="on">Performance<span class="tip"><b>What:</b> the live picture of the GPU: compute, memory, every slot, the slot budget and the workloads. It only shows; it changes nothing.<br><b>Colour code:</b> <span class="chip mem">MEMORY</span> blue arc, <span class="chip cpu">COMPUTE</span> purple arc. The thin outer ring shows the limits (green, amber, red); the number turns amber or red when the limit is passed.<br><b>Words:</b> workload = what you run; pod = how K3s runs it (one pod per workload).</span></button>
@@ -317,12 +333,12 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
   <!-- Tab 1: performance (read-only, refreshed automatically) -->
   <section id="perf" class="on">
     <div id="err" class="msg fail" hidden></div>
-    <h2>GPU (one compute gauge and one memory gauge per GPU)</h2>
+    <h2 title="Source: the GPU driver (nvidia-smi)">GPU (one compute gauge and one memory gauge per GPU)</h2>
     <div class="gauges" id="gpugauges"></div>
     <div class="k8s">
-    <h2>Slots (per used slot: GPU compute and memory held)</h2>
+    <h2 title="Source: the cluster (Kubernetes) for the pods, the GPU driver for compute and memory">Slots (per used slot: GPU compute and memory held)</h2>
     <div class="gauges" id="slicegauges"></div>
-    <h2>Slots and budget</h2>
+    <h2 title="Source: the cluster (Kubernetes) and the GPU driver, combined with your settings">Slots and budget</h2>
     <div style="color:var(--muted);font-size:0.8rem;margin:-4px 0 8px">Read from 1 to 6: from where you are now to what KslotFit recommends. <span style="color:var(--red)">Red = the settings behind that figure.</span></div>
     <div class="cards" id="cards"></div>
     <!-- Collapsible section: click the title line (twistie) to fold or unfold the calculation -->
@@ -476,15 +492,21 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
   <div style="text-align:center">
     <img src="/assets/kslotfit-logo.png" alt="KslotFit" style="width:min(340px,80%);height:auto">
     <div style="color:var(--muted);margin:2px 0 4px">GPU slots for K3s pods</div>
-    <div class="badge" id="aboutver" style="display:inline-block"></div>
+  </div>
+  <!-- This installation: version, role and set-up state (moved here from the top bar) -->
+  <h2>This window</h2>
+  <div class="aboutinfo">
+    <div class="k">Version</div><div id="aboutver"></div>
+    <div class="k">Who is looking</div><div><b id="aboutmode"></b><div class="msg info" id="aboutmodetip" style="margin-top:6px"></div></div>
+    <div class="k">Installed</div><div id="aboutinst"></div>
   </div>
   <h2>What it does</h2>
   <div class="msg info">KslotFit sets how many GPU time-slicing slots the NVIDIA GPU offers to K3s pods, worked out from the real memory. It checks the impact first, saves a backup and rolls back by itself when a check fails.</div>
   <h2>What it does not do</h2>
   <div class="msg warn">The size of a slot is a plan: it is not a memory limit, and nothing stops a pod from using more.<br>There is no memory or fault isolation between slots, and more slots do not give more compute.<br>It manages K3s pods only.</div>
   <div style="text-align:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
-    <div style="color:var(--muted);font-size:0.8rem;margin-bottom:6px">Made by</div>
-    <img src="/assets/termgate-logo.png" alt="termGate Consulting" style="width:min(220px,60%);height:auto">
+    <!-- Opens the termGate website in a new tab; noopener keeps the new page from reaching this window -->
+    <a class="logolink" href="https://www.termgate.com" target="_blank" rel="noopener noreferrer" title="www.termgate.com"><img src="/assets/termgate-logo.png" alt="termGate Consulting: www.termgate.com" style="width:min(110px,30%);height:auto"></a>
   </div>
   <div class="buttons"><button class="act" id="aboutclose" type="button">Close</button></div>
 </dialog>
@@ -540,7 +562,9 @@ const TIPS = {
   backupDir: ["Root-only folder where ConfigMap backups are written before a change.", "A new folder starts a new backup history; rollback only finds backups there.", "/var/backups/kslotfit."],
   logFile: ["File with the timestamped log of every change.", "A new path starts a new log; the old one stays where it is.", "/var/log/kslotfit/kslotfit.log."],
   kubectlPath: ["The kubectl program KslotFit calls.", "A wrong path: every cluster call fails.", "kubectl, or /usr/local/bin/kubectl."],
-  nvidiaSmiPath: ["The nvidia-smi program KslotFit calls.", "A wrong path: no GPU memory or compute figures.", "nvidia-smi, or /usr/bin/nvidia-smi."]
+  nvidiaSmiPath: ["The nvidia-smi program KslotFit calls.", "A wrong path: no GPU memory or compute figures.", "nvidia-smi, or /usr/bin/nvidia-smi."],
+  viewKubeconfig: ["The kubeconfig file of the read-only account that a normal user reads the cluster with. A leading ~ is the home folder of that user. Empty: no read-only account.", "A wrong path: a normal user sees only the GPU figures, and the banner says so. The administrator is not affected.", "~/.config/kslotfit/view.kubeconfig is read from the home folder of whoever opens the window."],
+  logGroup: ["The group that may read the log file. The log folder and file are given to it at install and at every change. Empty: only root can read the log.", "A group that does not exist: the log stays readable by root only, and the install says so. Users must be members of the group (and sign in again) to read the log.", "kslotfit: members of the group kslotfit can open the Log in this window."]
 };
 TIPS.want = ["The number of GPU slots (replicas) you want after the change.", "Higher: more workloads can share the GPU, less memory headroom. Lower: fewer workloads fit. Never below the slots in use.", "2 now, 3 wanted: the device plugin restarts and offers 3 slots."];
 TIPS.rehearse = ["Apply the change, check it, then undo it on purpose to prove rollback works.", "On: the change is not kept, but the rollback is proven (two restarts). Off: the change stays.", "On with 3: slots go 2, 3, back to 2 and the log shows rollback worked."];
@@ -585,7 +609,9 @@ const HELP = {
   backupDir: "Root-only folder for ConfigMap backups",
   logFile: "Log file with timestamps",
   kubectlPath: "kubectl program to call",
-  nvidiaSmiPath: "nvidia-smi program to call"
+  nvidiaSmiPath: "nvidia-smi program to call",
+  viewKubeconfig: "Kubeconfig file of the read-only account for normal users (~ = their home folder; empty = none)",
+  logGroup: "Group that may read the log (empty = root only)"
 };
 
 // Find one element by its id
@@ -1455,7 +1481,8 @@ function buildForm(a) {
     ["Where things are in Kubernetes", ["namespace", "configMapName", "configMapKey", "daemonSetName", "resourceName"]],
     ["Force load and memory alarm", ["allowForceLoad", "forceOverheadPercent", "alarmSound", "alarmFloorGiB"]],
     ["Names shown in the window", ["aliases"]],
-    ["Window, backups, log and tools", ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath"]]
+    ["Window, backups, log and tools", ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath"]],
+    ["Normal users (view only)", ["viewKubeconfig", "logGroup"]]
   ];
   // Settings that no section names
   const named = groups.flatMap(g => g[1]), other = Object.keys(rows).filter(k => !named.includes(k)); if (other.length) groups.push(["Other", other]);
@@ -1617,20 +1644,57 @@ const shown = v => Array.isArray(v) ? v.join(", ") : v;
 // Compare two values; lists are compared by content
 const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 
+// The first line of a technical reason, shortened so that the banner stays readable
+function shortReason(t) { const l = String(t || "").split("\n")[0].replace(/^Kubernetes is not reachable:\s*/, "").trim(); return l.length > 220 ? l.slice(0, 217) + "..." : l; }
+
+// Fill the data-source banner: who reads the cluster, with which login, and what is shown when the cluster cannot be read (text only, never HTML)
+function drawSource(a) {
+  const src = a.source || {}, box = $("srcbanner");
+  // Did the cluster answer? (monitor mode means that it did not)
+  const failed = !!a.monitor, why = shortReason(a.error), gpu = "GPU figures come from the GPU driver.";
+  let lead = "", text = "", warn = false;
+  if (src.kind === "admin") {
+    // The administrator login
+    lead = "Source of the facts:";
+    text = failed ? "Kubernetes could not be read (" + why + "). Only GPU figures from the GPU driver are shown. What to do: start the cluster; this page switches back by itself." : "the cluster, read with the administrator login. " + gpu;
+    warn = failed;
+  } else if (src.kind === "viewer") {
+    // A normal user with the read-only account
+    lead = "View only.";
+    text = failed ? "The read-only KslotFit account could not read Kubernetes (" + why + "). Only GPU figures from the GPU driver are shown. What to do: ask the administrator to check the account (Help, topic 13); this page tries again by itself." : "Cluster facts come from the read-only KslotFit account (kubeconfig file " + src.kubeconfig + "). " + gpu + " You cannot change anything.";
+    warn = failed;
+  } else {
+    // A normal user without a read-only account file
+    lead = "View only.";
+    text = failed ? "No read-only KslotFit account was found (looked for: " + src.kubeconfig + "), so Kubernetes was not read (" + why + "). Only GPU figures from the GPU driver are shown. What to do: ask the administrator to set up the read-only account (Help, topic 13)." : "No read-only KslotFit account file was found (looked for: " + src.kubeconfig + "), so the cluster facts were read with this user's own kubectl login. " + gpu + " You cannot change anything.";
+    warn = true;
+  }
+  $("srclead").textContent = lead; $("srctext").textContent = text; $("srctime").textContent = src.readAt ? "read at " + src.readAt : "";
+  box.classList.toggle("warn", warn);
+}
+
 // Draw everything that depends on root and install state
 function drawState(a) {
   // Fill the top bar
-  $("ver").textContent = "version " + a.version;
+  // The version is shown on the About page
+  $("aboutver").textContent = a.version;
   // Monitor mode (no Kubernetes) hides everything that needs the cluster
   document.body.classList.toggle("monitor", !!a.monitor);
-  $("modetext").textContent = a.monitor ? "monitor only: no Kubernetes" : a.root ? "administrator: changes possible" : "normal user: view only";
+  $("aboutmode").textContent = a.monitor ? "monitor only: no Kubernetes" : a.root ? "administrator: changes possible" : "normal user: view only";
   // Tooltip: what this mode allows and, when read-only, the exact command to enable changes
-  $("modetip").innerHTML = a.monitor
+  $("aboutmodetip").innerHTML = a.monitor
     ? "<b>Monitor only.</b> Kubernetes is not reachable from this machine, so KslotFit shows only what the GPU reports: compute, memory and the processes that use it. Slots, the slot budget and Apply need Kubernetes and are hidden. This page checks again by itself, so it switches to the full view once Kubernetes answers."
     : a.root
     ? "<b>Administrator mode.</b> Install, Settings and Apply/Rollback are possible. Each change still asks for a typed word first."
-    : "<b>Read-only mode:</b> monitoring only. You can view the Performance tab, the calculation and the report, but not install, save settings, apply or roll back.<br><br><b>To enable changes:</b> open the KslotFit icon again and choose the administrator option (it restarts the window). From a terminal: press Ctrl+C where KslotFit runs, then start it with:<code>sudo kslotfit gui</code>Then reload this page. The badge changes to \"administrator: changes possible\".";
-  $("inst").textContent = a.installed ? "installed" : "not installed";
+    : "<b>Normal user: view only.</b> You can look at everything on the Performance tab, but you cannot install, save settings, apply, roll back, load or unload models.<br><br><b>To make changes:</b> open the KslotFit icon again and choose the administrator option (it restarts the window). From a terminal: press Ctrl+C where KslotFit runs, then start it with:<code>sudo kslotfit gui</code>Then reload this page: the yellow tag under the name changes to ADMINISTRATOR.";
+  // The role tag under the tag line: who is looking, and whether changes are possible (the words are shown in capitals by the style)
+  const rc = $("rolechip"); rc.textContent = a.root ? "Administrator" : "Normal user \u00b7 view only"; rc.title = a.root ? "You are the administrator: you can install, save settings, apply, load and unload." : "You are a normal user: you can look at everything but cannot change anything. To change, open KslotFit again and choose administrator.";
+  // The button that copies sizes into Settings is for the administrator only (a normal user cannot save them)
+  $("fillplan").disabled = !a.root; $("fillplan").title = a.root ? "" : "View only: administrator needed";
+  // Tell every user where the facts come from (the banner cannot be closed)
+  drawSource(a);
+  // What "installed" means: the settings file made by the install step exists; the About page says so in words
+  $("aboutinst").textContent = a.installed ? "Yes. The install step was done: the settings file exists (" + a.configPath + "). This does not say whether the window is running; you are looking at it, so it is." : "No. The settings file was not found (" + a.configPath + "). Use the Show install dialog button, or run: sudo kslotfit install";
   // Offer the install dialog again while KslotFit is not installed
   $("reinst").hidden = a.installed;
   // Explain the settings tab
@@ -1897,7 +1961,7 @@ $("ok").onclick = async () => {
 $("quitbtn").onclick = () => openStopDialog("close");
 // The About box: shows the version from the header badge, closes with its button
 $("helpbtn").onclick = () => window.open("/help", "_blank", "noopener");
-$("aboutbtn").onclick = () => { $("aboutver").textContent = $("ver").textContent; $("aboutdlg").showModal(); };
+$("aboutbtn").onclick = () => $("aboutdlg").showModal();
 $("aboutclose").onclick = () => $("aboutdlg").close();
 refresh().then(() => setInterval(refresh, 1000 * Math.max(2, (last && last.config.refreshSeconds) || 5)));
 // Second-by-second shares of GPU time per workload

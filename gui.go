@@ -85,6 +85,7 @@ type stateAnswer struct {
 	ModelsErr  string       `json:"modelsErr"`  // filled when the models could not be listed
 	Job        *JobView     `json:"job"`        // the newest load or unload job, nil before the first
 	Alarm      Alarm        `json:"alarm"`      // the memory alarm: active while a model loads or unloads and little memory is free
+	Source     DataSource   `json:"source"`     // which login the cluster facts are read with (shown to every user as a banner)
 }
 
 // newToken creates a random secret for this run of the window
@@ -233,7 +234,7 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	// Release the lock at once so that reading never waits for a change
 	s.mu.Unlock()
 	// Fill the fixed part of the answer
-	a := stateAnswer{Version: version, Root: isRoot(), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}}
+	a := stateAnswer{Version: version, Root: isRoot(), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}, Source: describeSource(cfg)}
 	// Find the newest backup (only root can list the root-only folder); its name tells the page that a rollback is possible
 	if files, _ := filepath.Glob(filepath.Join(cfg.BackupDir, cfg.ConfigMapName+"-*.json")); len(files) > 0 {
 		// Sort the names so that the newest is last
@@ -1259,8 +1260,10 @@ func (s *server) handleRollback(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 	// Take the log path
 	s.mu.Lock()
-	// Copy while holding the lock
-	path := s.cfg.LogFile
+	// Copy the settings while holding the lock
+	cfg := s.cfg
+	// The log path
+	path := cfg.LogFile
 	// Release the lock
 	s.mu.Unlock()
 	// Read the log file
@@ -1274,8 +1277,8 @@ func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 			// Stop here
 			return
 		}
-		// Any other problem is usually missing permission
-		writeJSON(w, http.StatusOK, map[string]string{"log": "the log cannot be read without root: " + path})
+		// Any other problem is usually missing permission: say what happened and what to do
+		writeJSON(w, http.StatusOK, map[string]string{"log": logUnreadableText(cfg, path)})
 		// Stop here
 		return
 	}

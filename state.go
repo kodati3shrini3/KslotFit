@@ -88,6 +88,8 @@ var readFile = os.ReadFile
 
 // run calls one program with the normal timeout from the settings
 func run(cfg Config, program string, args ...string) ([]byte, error) {
+	// A normal user reads the cluster with the read-only account: its kubeconfig goes in front of the kubectl arguments
+	args = withViewKubeconfig(cfg, program, args)
 	// Hand over to the runner with the configured timeout
 	return runCmd(cfg.CommandTimeoutSeconds, program, args...)
 }

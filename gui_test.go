@@ -418,7 +418,7 @@ func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
 	}
 }
 
-// TestHelpPageIsServed proves the Help page is served to this machine only, carries no page secret, holds all twelve topics, and is linked from the window
+// TestHelpPageIsServed proves the Help page is served to this machine only, carries no page secret, holds all thirteen topics, and is linked from the window
 func TestHelpPageIsServed(t *testing.T) {
 	// A window on a pretend cluster
 	_, h := newTestServer(t, &fakeCluster{})
@@ -428,13 +428,13 @@ func TestHelpPageIsServed(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("code %d, type %q", w.Code, w.Header().Get("Content-Type"))
 	}
-	// It must hold the twelve numbered topics and no secret
+	// It must hold the thirteen numbered topics and no secret
 	body := w.Body.String()
-	if n := len(regexp.MustCompile(`title: "\d+\. `).FindAllString(body, -1)); n != 12 {
-		t.Errorf("topics: %d, want 12", n)
+	if n := len(regexp.MustCompile(`title: "\d+\. `).FindAllString(body, -1)); n != 13 {
+		t.Errorf("topics: %d, want 13", n)
 	}
-	// The page secret and its placeholder never belong on the Help page
-	if strings.Contains(body, "TOKEN") || strings.Contains(body, "secret") {
+	// The page secret and its placeholder never belong on the Help page (the words token and secret may appear: topic 13 explains the cluster account)
+	if strings.Contains(body, "const TOKEN") || strings.Contains(body, "{{TOKEN}}") || strings.Contains(body, "page secret") {
 		t.Error("the Help page must not carry the page secret")
 	}
 	// A request that does not name this machine is refused, like every other address

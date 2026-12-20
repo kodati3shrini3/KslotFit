@@ -91,6 +91,17 @@ func doInstall(cfg Config, configPath string) ([]string, error) {
 	}
 	// Remember the step
 	done = append(done, "log folder ready: "+filepath.Dir(cfg.LogFile))
+	// Give the log to the log group so that normal users in that group can read it
+	if cfg.LogGroup != "" {
+		// Try it and report the result in plain words
+		if note := shareLogWithGroup(cfg); note != "" {
+			// Not shared: the installation goes on, the note says what to do
+			done = append(done, "log not shared: "+note)
+		} else {
+			// Shared
+			done = append(done, "log shared with the group "+cfg.LogGroup+" (read only)")
+		}
+	}
 	// Find the program that is running right now
 	self, err := os.Executable()
 	// Without its path the program cannot be copied

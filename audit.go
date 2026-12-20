@@ -44,6 +44,8 @@ func auditf(cfg Config, format string, args ...any) error {
 	}
 	// Close it at the end
 	defer f.Close()
+	// Share the log with the log group (a failure only means the log stays root-only)
+	shareLogWithGroup(cfg)
 	// One line: time, the word AUDIT, who, and what
 	_, err = fmt.Fprintf(f, "%s AUDIT user=%s %s\n", time.Now().Format("2006-01-02 15:04:05"), auditUser(), fmt.Sprintf(format, args...))
 	// Report a failed write

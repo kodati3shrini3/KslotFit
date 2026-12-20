@@ -61,6 +61,8 @@ func newLogger(cfg Config, screen io.Writer) (*Logger, error) {
 		// Return the problem
 		return nil, fmt.Errorf("cannot open log file: %w", err)
 	}
+	// Share the log with the log group (a failure only means the log stays root-only)
+	shareLogWithGroup(cfg)
 	// Return a logger that writes to the screen and the file
 	return &Logger{out: io.MultiWriter(screen, f), file: f}, nil
 }

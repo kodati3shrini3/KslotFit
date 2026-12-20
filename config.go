@@ -13,6 +13,7 @@ import (
 	"fmt"           // fmt builds error messages
 	"io"            // io names the end-of-input errors
 	"os"            // os reads the settings file
+	"regexp"        // regexp checks the log group name
 	"strings"       // strings checks the model selector
 )
 
@@ -57,6 +58,8 @@ type Config struct {
 	ForceOverheadPercent  float64   `json:"forceOverheadPercent"`  // share of a model's need added when Force load checks the ceiling: a real load used about 5 to 7 percent more than its need (measured 2026-12-11)
 	AlarmSound            bool      `json:"alarmSound"`            // true: the memory alarm also beeps (the red banner always shows)
 	AlarmFloorGiB         float64   `json:"alarmFloorGiB"`         // the alarm sounds while a model loads or unloads and less than this much memory is free (0 switches the alarm off)
+	ViewKubeconfig        string    `json:"viewKubeconfig"`        // kubeconfig file of the read-only account that a normal user reads the cluster with; "~" is the home folder of that user; empty: no read-only account
+	LogGroup              string    `json:"logGroup"`              // group that may read the log file (the log folder and file are given to it); empty: the log stays root-only
 }
 
 // fileConfig is the settings as they may stand in a file: the current settings plus names of removed settings, which are read and ignored
@@ -67,6 +70,9 @@ type fileConfig struct {
 
 // defaultConfigPath is where kslotfit looks for its settings file
 const defaultConfigPath = "/etc/kslotfit/kslotfit.json"
+
+// groupNameOK matches a plain Linux group name (the log group setting)
+var groupNameOK = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 // defaultConfig returns the safe defaults agreed in the design
 func defaultConfig() Config {
@@ -111,6 +117,8 @@ func defaultConfig() Config {
 		ForceOverheadPercent:  7,                                                                                 // measured: a 27B model used about 2 GiB (5 to 7 percent) more than its setting says
 		AlarmSound:            true,                                                                              // the alarm beeps (decision 2026-12-11)
 		AlarmFloorGiB:         15,                                                                                // alarm below 15 GiB free: memory jumped 7 GiB in 4 seconds while a model loaded (measured 2026-12-11)
+		ViewKubeconfig:        "~/.config/kslotfit/view.kubeconfig",                                              // each normal user keeps the read-only kubeconfig in their own home folder
+		LogGroup:              "kslotfit",                                                                        // the dedicated group that may read the log (it must exist; install notes it when it does not)
 	}
 }
 
@@ -234,6 +242,16 @@ func (c Config) validate() error {
 	if c.AlarmFloorGiB < 0 || c.AlarmFloorGiB > 1000 {
 		// Report the problem
 		return errors.New("alarmFloorGiB must be between 0 and 1000")
+	}
+	// The log group is a plain group name or empty; it is never passed to a shell, but odd characters are refused anyway
+	if c.LogGroup != "" && !groupNameOK.MatchString(c.LogGroup) {
+		// Report the problem
+		return errors.New("logGroup must be empty or a group name of lower-case letters, digits, dash and underscore")
+	}
+	// The kubeconfig path must be one plain line (empty means: no read-only account)
+	if strings.ContainsAny(c.ViewKubeconfig, "\r\n\x00") {
+		// Report the problem
+		return errors.New("viewKubeconfig must be a file path on one line, or empty")
 	}
 	// The aliases must be readable
 	if _, err := parseAliases(c.Aliases); err != nil {
