@@ -75,6 +75,18 @@ const defaultConfigPath = "/etc/kslotfit/kslotfit.json"
 // groupNameOK matches a plain Linux group name (the log group setting)
 var groupNameOK = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
+// k8sNameOK matches a Kubernetes object name: lower-case letters, digits, dash and dot, starting and ending with a letter or digit
+var k8sNameOK = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
+
+// configKeyOK matches a ConfigMap data key: letters, digits, dash, underscore and dot, never starting with a dash
+var configKeyOK = regexp.MustCompile(`^[A-Za-z0-9_.][-A-Za-z0-9_.]*$`)
+
+// resourceNameOK matches a resource name such as vendor.com/gpu: letters, digits, dash, underscore, dot and slash, starting and ending with a letter or digit
+var resourceNameOK = regexp.MustCompile(`^[A-Za-z0-9]([-A-Za-z0-9_./]*[A-Za-z0-9])?$`)
+
+// selectorBad matches a label selector that kubectl could read as an option (leading dash) or that holds control characters
+var selectorBad = regexp.MustCompile(`^\s*-|[\x00-\x1f\x7f]`)
+
 // defaultConfig returns the safe defaults agreed in the design
 func defaultConfig() Config {
 	// Return one filled settings value
@@ -234,6 +246,29 @@ func (c Config) validate() error {
 			// Report the problem
 			return errors.New("names, paths and listenAddress must not be empty")
 		}
+	}
+	// A name that reaches kubectl as an argument must be a plain Kubernetes name, so that a value such as --kubeconfig=FILE can never be read as an option
+	for _, n := range []struct{ name, value string }{{"namespace", c.Namespace}, {"configMapName", c.ConfigMapName}, {"daemonSetName", c.DaemonSetName}} {
+		// A name is at most 253 characters and must match the name pattern
+		if len(n.value) > 253 || !k8sNameOK.MatchString(n.value) {
+			// Report the problem with the name of the setting
+			return errors.New(n.name + " must be a Kubernetes name: lower-case letters, digits, dash and dot, starting and ending with a letter or digit")
+		}
+	}
+	// The data key may hold letters, digits, dash, underscore and dot, but must not start with a dash
+	if len(c.ConfigMapKey) > 253 || !configKeyOK.MatchString(c.ConfigMapKey) {
+		// Report the problem
+		return errors.New("configMapKey may hold letters, digits, dash, underscore and dot, and must not start with a dash")
+	}
+	// The resource name is a plain name with an optional prefix such as vendor.com/gpu
+	if len(c.ResourceName) > 253 || !resourceNameOK.MatchString(c.ResourceName) {
+		// Report the problem
+		return errors.New("resourceName must look like vendor.com/gpu: letters, digits, dash, underscore, dot and slash, starting and ending with a letter or digit")
+	}
+	// The selector must not start with a dash and must not hold control characters
+	if selectorBad.MatchString(c.VllmSelector) {
+		// Report the problem
+		return errors.New("vllmSelector must not start with a dash or hold control characters")
 	}
 	// The overhead is a share between 0 and 50 percent
 	if c.ForceOverheadPercent < 0 || c.ForceOverheadPercent > 50 {
