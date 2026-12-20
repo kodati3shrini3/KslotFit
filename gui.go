@@ -231,6 +231,8 @@ func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/png")
 	// Let the browser keep the picture for a few minutes (the logos do not change while the window runs)
 	w.Header().Set("Cache-Control", "max-age=300")
+	// The browser must not guess another type
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Send the picture
 	w.Write(data)
 }
@@ -320,6 +322,8 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	// Allow only scripts that come from this window itself
 	w.Header().Set("Content-Security-Policy", pageCSP)
+	// The browser must not guess another type
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// The page: from the program, or from the UI folder when the window was started with --ui-dir
 	page, err := s.pageText()
 	// A problem with the UI folder is said plainly
@@ -343,6 +347,8 @@ func (s *server) handleHelp(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	// Allow only content that comes from this page itself
 	w.Header().Set("Content-Security-Policy", helpCSP)
+	// The browser must not guess another type
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Send the page as it is
 	fmt.Fprint(w, helpHTML)
 }
