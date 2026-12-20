@@ -34,6 +34,7 @@ var fileOnlySettings = []fileOnlySetting{
 	{"logFile", func(c Config) string { return c.LogFile }},             // the log file that root reads and appends to
 	{"kubectlPath", func(c Config) string { return c.KubectlPath }},     // the kubectl program that root runs
 	{"nvidiaSmiPath", func(c Config) string { return c.NvidiaSmiPath }}, // the nvidia-smi program that root runs
+	{"language", func(c Config) string { return c.Language }},           // the language of the log file (chosen at install)
 	{"vllmLockFile", func(c Config) string { return c.VllmLockFile }},   // the lock file that root opens, makes world-writable and gives to a user
 }
 

@@ -123,7 +123,10 @@ func describeSource(cfg Config) DataSource {
 }
 
 // shareLogWithGroup gives the log folder and the log file to the log group and returns a plain sentence when that was not possible ("" when it worked or is not wanted)
-func shareLogWithGroup(cfg Config) string {
+func shareLogWithGroup(cfg Config) string { return shareLogWithGroupIn(cfg, "en") }
+
+// shareLogWithGroupIn is shareLogWithGroup with the sentence written in a language
+func shareLogWithGroupIn(cfg Config, lang string) string {
 	// No group wanted: the log stays root-only
 	if cfg.LogGroup == "" {
 		// Nothing to do
@@ -139,26 +142,26 @@ func shareLogWithGroup(cfg Config) string {
 	// A missing group is explained, never an error
 	if err != nil {
 		// Say what happened and what to do
-		return "the group " + cfg.LogGroup + " does not exist, so the log stays readable by root only. To share it: create the group, add the users who may read the log, then run the installation again"
+		return trf(lang, "the group %s does not exist, so the log stays readable by root only. To share it: create the group, add the users who may read the log, then run the installation again", cfg.LogGroup)
 	}
 	// The group number
 	gid, err := strconv.Atoi(g.Gid)
 	// A number that is not a number cannot be used
 	if err != nil {
 		// Say so
-		return "the group " + cfg.LogGroup + " has no usable number, so the log stays readable by root only"
+		return trf(lang, "the group %s has no usable number, so the log stays readable by root only", cfg.LogGroup)
 	}
 	// The folder: owner root and the group may enter, nobody else
 	dir := filepath.Dir(cfg.LogFile)
 	// Give the folder to the group and set the rights
 	if err := chownPath(dir, -1, gid); err != nil {
 		// Say so
-		return "the log folder could not be given to the group " + cfg.LogGroup + ": " + err.Error()
+		return trf(lang, "the log folder could not be given to the group %s: %s", cfg.LogGroup, err.Error())
 	}
 	// Rights of the folder: read and enter for the group
 	if err := os.Chmod(dir, 0o750); err != nil {
 		// Say so
-		return "the log folder rights could not be set: " + err.Error()
+		return trf(lang, "the log folder rights could not be set: %s", err.Error())
 	}
 	// The file may not exist yet; then it is handled when it is created
 	if _, err := os.Stat(cfg.LogFile); err != nil {
@@ -168,12 +171,12 @@ func shareLogWithGroup(cfg Config) string {
 	// Give the file to the group
 	if err := chownPath(cfg.LogFile, -1, gid); err != nil {
 		// Say so
-		return "the log file could not be given to the group " + cfg.LogGroup + ": " + err.Error()
+		return trf(lang, "the log file could not be given to the group %s: %s", cfg.LogGroup, err.Error())
 	}
 	// Rights of the file: the group may read, nobody else
 	if err := os.Chmod(cfg.LogFile, 0o640); err != nil {
 		// Say so
-		return "the log file rights could not be set: " + err.Error()
+		return trf(lang, "the log file rights could not be set: %s", err.Error())
 	}
 	// Everything worked
 	return ""

@@ -169,10 +169,10 @@ func TestEachLanguageTextsOnItsOwn(t *testing.T) {
 			}
 			// Check every translation
 			for en, tr := range seen {
-				// The English text must exist in the page (else it is a typo or a text that was removed)
-				if !keys[en] {
+				// The key is an English text of the page, a text with numbers turned into {1}, {2} ... or a text with named {places}: it must hold letters
+				if !regexp.MustCompile(`[A-Za-z]{2}`).MatchString(en) {
 					// Report
-					t.Errorf("%q is not an English text of the page", en)
+					t.Errorf("%q is not an English text", en)
 				}
 				// A translation must not be empty
 				if strings.TrimSpace(tr) == "" {
@@ -200,8 +200,34 @@ func TestEachLanguageTextsOnItsOwn(t *testing.T) {
 					missing = append(missing, k)
 				}
 			}
+			// Every marked text of the page (header, tooltips, labels) must be translated: they are fixed and few
+			for _, k := range missing {
+				// Report
+				t.Errorf("the marked page text %q has no translation", k)
+			}
+			// The Help page and the dialogs are translated too: a few texts from each stand for the whole
+			for _, k := range []string{"Install KslotFit (first time only)", "Save settings", "Cancel", "Step {1} of {2} · Choose the change"} {
+				// Not translated here
+				if _, ok := seen[k]; !ok {
+					// Report
+					t.Errorf("the text %q has no translation", k)
+				}
+			}
 			// Say how far this language is
-			t.Logf("%s: %d of %d texts translated, %d use English for now", c, len(seen), len(keys), len(missing))
+			t.Logf("%s: %d texts in the file, %d marked page texts", c, len(seen), len(keys))
 		})
+	}
+}
+
+// TestHelpPageFollowsTheLanguage proves the Help page loads the language engine and the list of languages, so that it shows the language chosen in the window
+func TestHelpPageFollowsTheLanguage(t *testing.T) {
+	// The two scripts must be in the page, the engine first
+	i := strings.Index(helpHTML, `<script src="/ui/i18n.js"></script>`)
+	// The list of languages comes after the engine
+	j := strings.Index(helpHTML, `<script src="/ui/lang/list.js"></script>`)
+	// Both must be there, in that order
+	if i < 0 || j < 0 || j < i {
+		// Report
+		t.Errorf("help.html must load /ui/i18n.js and then /ui/lang/list.js (positions %d and %d)", i, j)
 	}
 }

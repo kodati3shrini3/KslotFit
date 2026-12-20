@@ -7,12 +7,13 @@ package main
 
 // Import the standard library packages used in this file
 import (
-	"fmt"     // fmt builds the detail texts
-	"io"      // io is the place the checklist is printed to
-	"net"     // net tests whether the GUI port is free
-	"os/exec" // exec looks for kubectl and nvidia-smi
-	"runtime" // runtime tells the operating system and CPU type
-	"strconv" // strconv turns port numbers into text and back
+	"fmt"          // fmt builds the detail texts
+	"io"           // io is the place the checklist is printed to
+	"net"          // net tests whether the GUI port is free
+	"os/exec"      // exec looks for kubectl and nvidia-smi
+	"runtime"      // runtime tells the operating system and CPU type
+	"strconv"      // strconv turns port numbers into text and back
+	"unicode/utf8" // utf8 counts characters for the name column
 )
 
 // Check is one line of the checklist
@@ -50,18 +51,21 @@ const (
 
 // runPreflight runs every check and returns the checklist
 // (skipPort is true when the GUI itself already holds the port)
-func runPreflight(cfg Config, skipPort bool) []Check {
+func runPreflight(cfg Config, skipPort bool) []Check { return runPreflightIn(cfg, skipPort, "en") }
+
+// runPreflightIn runs the checks and writes the names and details in a language (the window asks for English and translates them itself)
+func runPreflightIn(cfg Config, skipPort bool, lang string) []Check {
 	// Prepare the checklist
 	var cs []Check
 	// add appends one pass or fail line
 	add := func(name string, ok bool, detail string) {
 		// Append the line to the checklist
-		cs = append(cs, Check{Name: name, OK: ok, Detail: detail})
+		cs = append(cs, Check{Name: tr(lang, name), OK: ok, Detail: detail})
 	}
 	// info appends one information line
 	info := func(name, detail string) {
 		// Append the line to the checklist
-		cs = append(cs, Check{Name: name, OK: true, Info: true, Detail: detail})
+		cs = append(cs, Check{Name: tr(lang, name), OK: true, Info: true, Detail: detail})
 	}
 
 	// Check 1: the operating system must be Linux
@@ -88,11 +92,11 @@ func runPreflight(cfg Config, skipPort bool) []Check {
 	// The cluster answered but no node offers GPU slots
 	case len(nodes) == 0:
 		// Record the failure
-		add("Cluster reachable with GPU node", false, "no node offers "+cfg.ResourceName)
+		add("Cluster reachable with GPU node", false, trf(lang, "no node offers %s", cfg.ResourceName))
 	// At least one GPU node exists
 	default:
 		// Describe the first GPU node
-		add("Cluster reachable with GPU node", true, fmt.Sprintf("%d GPU node(s); %s offers %d slot(s), physical GPUs: %s", len(nodes), nodes[0].Name, nodes[0].Allocatable, orDash(nodes[0].GpuCount)))
+		add("Cluster reachable with GPU node", true, trf(lang, "%d GPU node(s); %s offers %d slot(s), physical GPUs: %s", len(nodes), nodes[0].Name, nodes[0].Allocatable, orDash(nodes[0].GpuCount)))
 	}
 
 	// Check 5: the device plugin DaemonSet must exist
@@ -110,7 +114,7 @@ func runPreflight(cfg Config, skipPort bool) []Check {
 		replicas, err = parseReplicas(text)
 	}
 	// Record the replicas value or the problem
-	add("Time-slicing ConfigMap", err == nil, orError(fmt.Sprintf("%s/%s key %q, replicas = %d", cfg.Namespace, cfg.ConfigMapName, cfg.ConfigMapKey, replicas), err))
+	add("Time-slicing ConfigMap", err == nil, orError(trf(lang, "%s/%s key %q, replicas = %d", cfg.Namespace, cfg.ConfigMapName, cfg.ConfigMapKey, replicas), err))
 
 	// Check 7: the memory pool must be readable and large enough
 	var st State
@@ -122,33 +126,33 @@ func runPreflight(cfg Config, skipPort bool) []Check {
 		add("Memory pool", false, err.Error())
 	} else {
 		// Compare the pool with the configured minimum
-		add("Memory pool", st.PoolGiB >= cfg.MinPoolGiB, fmt.Sprintf("%.1f GiB (%s memory, GPU: %s), minimum is %.0f GiB", st.PoolGiB, st.MemSource, orDash(st.GpuName), cfg.MinPoolGiB))
+		add("Memory pool", st.PoolGiB >= cfg.MinPoolGiB, trf(lang, "%.1f GiB (%s memory, GPU: %s), minimum is %.0f GiB", st.PoolGiB, st.MemSource, orDash(st.GpuName), cfg.MinPoolGiB))
 	}
 
 	// Check 8: GPU memory per process must be readable
 	procs, err := readProcs(cfg)
 	// Record how many GPU processes were seen
-	add("GPU memory per process", err == nil, orError(fmt.Sprintf("%d GPU process(es) visible", len(procs)), err))
+	add("GPU memory per process", err == nil, orError(trf(lang, "%d GPU process(es) visible", len(procs)), err))
 
 	// Check 9: the GUI port must be free (not checked when the GUI itself is using it)
 	if skipPort {
 		// The running GUI holds the port, so there is nothing to check
-		info("GUI port", cfg.ListenAddress+" is in use by this KslotFit window")
+		info("GUI port", trf(lang, "%s is in use by this KslotFit window", cfg.ListenAddress))
 	} else if free, suggestion := portFree(cfg.ListenAddress); free {
 		// The configured port can be used
-		add("GUI port", true, cfg.ListenAddress+" is free")
+		add("GUI port", true, trf(lang, "%s is free", cfg.ListenAddress))
 	} else {
 		// The configured port is taken, so suggest another one
-		add("GUI port", false, cfg.ListenAddress+" is in use; suggested free address: "+orDash(suggestion))
+		add("GUI port", false, trf(lang, "%s is in use; suggested free address: %s", cfg.ListenAddress, orDash(suggestion)))
 	}
 
 	// Information: apply mode needs root, the read-only commands do not
 	if isRoot() {
 		// Running as root
-		info("Root (sudo)", "running as root; apply mode is possible")
+		info("Root (sudo)", tr(lang, "running as root; apply mode is possible"))
 	} else {
 		// Running as a normal user
-		info("Root (sudo)", "not root; fine for preflight, report and GUI view. Apply mode needs sudo")
+		info("Root (sudo)", tr(lang, "not root; fine for preflight, report and GUI view. Apply mode needs sudo"))
 	}
 	// Return the finished checklist
 	return cs
@@ -222,7 +226,20 @@ func orDash(s string) string {
 }
 
 // printChecks prints the checklist and returns true when no check failed
-func printChecks(w io.Writer, cs []Check) bool {
+func printChecks(w io.Writer, cs []Check) bool { return printChecksIn(w, cs, "en") }
+
+// printChecksIn prints the checklist; the names and details were already written in a language by runPreflightIn
+func printChecksIn(w io.Writer, cs []Check, _ string) bool {
+	// The name column is as wide as the longest name (at least 32 characters), so that a longer translated name does not push its line out of line
+	width := 32
+	// Look at every name
+	for _, c := range cs {
+		// Count characters, not bytes
+		if n := utf8.RuneCountInString(c.Name); n > width {
+			// Wider
+			width = n
+		}
+	}
 	// Assume success until a check fails
 	allOK := true
 	// Print every line
@@ -238,7 +255,7 @@ func printChecks(w io.Writer, cs []Check) bool {
 			sym, allOK = symbolFail, false
 		}
 		// Print symbol, name and detail
-		fmt.Fprintf(w, "%s %-32s %s\n", sym, c.Name, c.Detail)
+		fmt.Fprintf(w, "%s %-*s %s\n", sym, width, c.Name, c.Detail)
 	}
 	// Return the overall answer
 	return allOK

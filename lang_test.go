@@ -34,7 +34,7 @@ func TestLangFilesAreServed(t *testing.T) {
 		want += `"` + c + `"`
 	}
 	// Close the list
-	want += "]);\n"
+	want += "], \"en\");\n"
 	// Compare
 	if w.Body.String() != want {
 		// Report
@@ -172,7 +172,7 @@ func TestAddingAndRemovingALanguageChangesNoOther(t *testing.T) {
 		before[c] = get(h, "/ui/lang/"+c+".js", "127.0.0.1:8762").Body.String()
 	}
 	// The list holds the two
-	if got := get(h, "/ui/lang/list.js", "127.0.0.1:8762").Body.String(); got != "KslotI18n.expect([\"de\",\"fr\"]);\n" {
+	if got := get(h, "/ui/lang/list.js", "127.0.0.1:8762").Body.String(); got != "KslotI18n.expect([\"de\",\"fr\"], \"en\");\n" {
 		// Report
 		t.Fatalf("list before: %q", got)
 	}
@@ -182,7 +182,7 @@ func TestAddingAndRemovingALanguageChangesNoOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The list now holds three, and the two old files are served exactly as before
-	if got := get(h, "/ui/lang/list.js", "127.0.0.1:8762").Body.String(); got != "KslotI18n.expect([\"de\",\"fr\",\"it\"]);\n" {
+	if got := get(h, "/ui/lang/list.js", "127.0.0.1:8762").Body.String(); got != "KslotI18n.expect([\"de\",\"fr\",\"it\"], \"en\");\n" {
 		// Report
 		t.Errorf("list after add: %q", got)
 	}
@@ -197,7 +197,7 @@ func TestAddingAndRemovingALanguageChangesNoOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The list lost only that language
-	if got := get(h, "/ui/lang/list.js", "127.0.0.1:8762").Body.String(); got != "KslotI18n.expect([\"fr\",\"it\"]);\n" {
+	if got := get(h, "/ui/lang/list.js", "127.0.0.1:8762").Body.String(); got != "KslotI18n.expect([\"fr\",\"it\"], \"en\");\n" {
 		// Report
 		t.Errorf("list after remove: %q", got)
 	}
@@ -227,7 +227,7 @@ func TestUIDirWithoutLanguageFolderIsEnglishOnly(t *testing.T) {
 	// The list is empty and the window still works
 	w := get(h, "/ui/lang/list.js", "127.0.0.1:8762")
 	// Check it
-	if w.Code != http.StatusOK || w.Body.String() != "KslotI18n.expect([]);\n" {
+	if w.Code != http.StatusOK || w.Body.String() != "KslotI18n.expect([], \"en\");\n" {
 		// Report
 		t.Errorf("list: code %d, %q", w.Code, w.Body.String())
 	}

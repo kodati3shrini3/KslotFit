@@ -218,14 +218,14 @@ func TestInstallTerminalCancel(t *testing.T) {
 	// Collect the terminal output
 	var out bytes.Buffer
 	// Type "no" instead of "install"
-	code := installTerminal(s.cfg, s.configPath, strings.NewReader("no\n"), &out)
+	code := installTerminal(s.cfg, s.configPath, strings.NewReader("1\nno\n"), &out)
 	// The install must be cancelled and no settings file may exist
 	if _, err := os.Stat(s.configPath); code != exitRefused || err == nil || !strings.Contains(out.String(), "cancelled") {
 		// Report the wrong outcome
 		t.Fatalf("code %d\n%s", code, out.String())
 	}
 	// Type "install"
-	code = installTerminal(s.cfg, s.configPath, strings.NewReader("install\n"), &out)
+	code = installTerminal(s.cfg, s.configPath, strings.NewReader("1\ninstall\n"), &out)
 	// The install must succeed and the settings file must exist
 	if _, err := os.Stat(s.configPath); code != exitOK || err != nil {
 		// Report the wrong outcome

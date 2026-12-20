@@ -220,7 +220,7 @@ func TestInstallTerminalShowsWarningSymbol(t *testing.T) {
 	// Collect the terminal output
 	var out bytes.Buffer
 	// Install through the terminal dialog
-	code := installTerminal(s.cfg, s.configPath, strings.NewReader("install\n"), &out)
+	code := installTerminal(s.cfg, s.configPath, strings.NewReader("1\ninstall\n"), &out)
 	// The install must succeed and show the warning with the warning symbol, without the word "warning:"
 	if code != exitOK || !strings.Contains(out.String(), symbolWarn+" no desktop icon") || strings.Contains(out.String(), "warning: ") {
 		// Report the problem
