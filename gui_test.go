@@ -69,7 +69,7 @@ func TestGuiState(t *testing.T) {
 	// Pretend cluster with 2 slots
 	_, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
 	// Ask for the picture
-	code, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	code, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// Take the state and the budget from the answer
 	st, _ := out["state"].(map[string]any)
 	// Take the budget from the answer
@@ -81,20 +81,14 @@ func TestGuiState(t *testing.T) {
 	}
 }
 
-// TestGuiPageCarriesToken checks that the page is served with the secret filled in
-func TestGuiPageCarriesToken(t *testing.T) {
+// TestGuiPageCarriesNoSecret checks that the page is served as fixed text: no secret and no placeholder in it
+func TestGuiPageCarriesNoSecret(t *testing.T) {
 	// Pretend cluster
 	_, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
-	// Build a request for the page
-	r := httptest.NewRequest("GET", "/", nil)
-	// Use the local host name
-	r.Host = "localhost:8762"
-	// Record the answer
-	w := httptest.NewRecorder()
-	// Let the window answer
-	h.ServeHTTP(w, r)
-	// The page must contain the secret and no placeholder
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `const TOKEN = "secret"`) || strings.Contains(w.Body.String(), "{{TOKEN}}") {
+	// Ask for the page with the local host name
+	w := get(h, "/", "localhost:8762")
+	// The page must be served, without the key and without a placeholder
+	if w.Code != 200 || strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), "{{TOKEN}}") {
 		// Report the wrong page
 		t.Fatalf("code %d", w.Code)
 	}
@@ -155,7 +149,7 @@ func TestGuiInstallAndSettings(t *testing.T) {
 	// Build the window
 	s, h := newTestServer(t, f)
 	// The prerequisites must list warnings and the machine check must pass
-	code, info := call(h, "GET", "/api/install-info", "127.0.0.1:8762", "", "")
+	code, info := call(h, "GET", "/api/install-info", "127.0.0.1:8762", "secret", "")
 	// Check the answer
 	if code != 200 || info["pass"] != true || len(info["notices"].([]any)) < 5 {
 		// Report the wrong answer
@@ -248,7 +242,7 @@ func TestWindowAnswersWhileAChangeRuns(t *testing.T) {
 	// Release it when the test ends
 	defer s.busy.Unlock()
 	// The state must still be answered at once
-	code, out := call(h, http.MethodGet, "/api/state", "127.0.0.1:8762", "", "")
+	code, out := call(h, http.MethodGet, "/api/state", "127.0.0.1:8762", "secret", "")
 	// Check the answer
 	if code != http.StatusOK || out["version"] == nil {
 		t.Fatalf("state was not answered during a change: %d %v", code, out)
@@ -392,15 +386,17 @@ func TestWindowServesItsLogos(t *testing.T) {
 
 // TestPageNamesKslotFitAndUsesSlots proves the page shows the product logo, the About box with the maker's logo, every picture it asks for exists, and the old words are gone
 func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
+	// The page is made of four parts (page, code, style, theme); the words must be found in the whole
+	wholePage := indexHTML + appJS + appCSS + themeJS
 	// The title and the logos the page must carry
 	for _, want := range []string{"<title>KslotFit: GPU slots for K3s pods</title>", `src="/assets/kslotfit-logo.png"`, `src="/assets/kslotfit-icon.png"`, `id="aboutdlg"`, `src="/assets/termgate-logo.png"`, `href="/assets/favicon.png"`, "#aboutbtn", "#c91525", "#f4b400", "#142c55"} {
 		// Look for it in the page
-		if !strings.Contains(indexHTML, want) {
+		if !strings.Contains(wholePage, want) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
 	// Every /assets/ picture that the page names must be on the served list
-	for _, m := range regexp.MustCompile(`/assets/([A-Za-z0-9._-]+)`).FindAllStringSubmatch(indexHTML, -1) {
+	for _, m := range regexp.MustCompile(`/assets/([A-Za-z0-9._-]+)`).FindAllStringSubmatch(wholePage, -1) {
 		// Check the name
 		if !assetNames[m[1]] {
 			t.Errorf("the page asks for /assets/%s, which is not served", m[1])
@@ -411,15 +407,15 @@ func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
 		t.Fatal("PlanRow has no field Slice any more: the page reads it as r.Slice")
 	}
 	// A page that reads r.Slot instead finds nothing and shows every slot as "Extra"
-	if regexp.MustCompile(`\.Slot\b`).MatchString(indexHTML) {
+	if regexp.MustCompile(`\.Slot\b`).MatchString(wholePage) {
 		t.Error("the page reads a field .Slot: the plan rows carry .Slice, so every slot would show as Extra")
 	}
 	// ... and it must really read the number
-	if !strings.Contains(indexHTML, "r.Slice") {
+	if !strings.Contains(wholePage, "r.Slice") {
 		t.Error("the page never reads r.Slice")
 	}
 	// The old product name and the old word for a planned size must not be shown any more (the old name is written in two parts so that a search for it finds nothing); the data field .Slice is allowed
-	shown := strings.ReplaceAll(indexHTML, ".Slice", "")
+	shown := strings.ReplaceAll(wholePage, ".Slice", "")
 	for _, old := range []string{"opti" + "-GPU", "Slice", "slices ", "slice "} {
 		// Look for it in the page text
 		if strings.Contains(shown, old) {
@@ -451,8 +447,8 @@ func TestHelpPageIsServed(t *testing.T) {
 	if w := get(h, "/help", "evil.example.com"); w.Code != http.StatusForbidden {
 		t.Errorf("foreign host got code %d, want 403", w.Code)
 	}
-	// The window page links to it with a Help button
-	if i := get(h, "/", "127.0.0.1:8762").Body.String(); !strings.Contains(i, `id="helpbtn"`) || !strings.Contains(i, `"/help"`) {
+	// The window page links to it with a Help button (the button is in the page, the link in the page code)
+	if i := get(h, "/", "127.0.0.1:8762").Body.String() + appJS; !strings.Contains(i, `id="helpbtn"`) || !strings.Contains(i, `"/help"`) {
 		t.Error("the window has no Help button")
 	}
 }

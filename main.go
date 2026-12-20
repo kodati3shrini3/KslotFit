@@ -43,6 +43,8 @@ func usage() {
 	fmt.Println("  preflight   checklist: can this machine use KslotFit safely (read-only)")
 	// Describe the gui command
 	fmt.Println("  gui         opens the KslotFit window in the browser (local only); sudo is needed to install or apply there")
+	// Describe the option for work on the page
+	fmt.Println("              --ui-dir FOLDER reads the page files from a folder you own, for work on the page (development)")
 	// Describe the install command
 	fmt.Println("  install     shows the prerequisites, asks you to type install, then creates settings and folders (needs sudo)")
 	// Describe the uninstall command
@@ -85,6 +87,8 @@ func realMain(args []string) int {
 	rehearse := fs.Bool("rehearse-rollback", false, "apply, verify, then undo on purpose to prove rollback works")
 	// Define the --accept-load option: the user accepts that running work may be lost
 	acceptLoad := fs.Bool("accept-load", false, "accept that running GPU work may be interrupted (otherwise cut the load first)")
+	// Define the --ui-dir option: read the page files from a folder (for work on the page; the folder must belong to the user running the window)
+	uiDir := fs.String("ui-dir", "", "gui only: read the page files from this folder (for work on the page)")
 	// Read the options
 	if err := fs.Parse(args[1:]); err != nil {
 		// A wrong option is a general error
@@ -144,7 +148,7 @@ func realMain(args []string) int {
 		// The window in the browser
 		case "gui":
 			// Start the local web server and stay until it is stopped
-			return runGUI(cfg, *configPath)
+			return runGUI(cfg, *configPath, *uiDir)
 		// The installation in the terminal
 		case "install":
 			// Show the prerequisites and ask for the typed word

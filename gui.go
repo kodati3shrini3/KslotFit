@@ -33,6 +33,21 @@ import (
 //go:embed index.html
 var indexHTML string
 
+// appJS, appCSS and themeJS are the code and the look of the page, kept in their own files so they can change without touching the rest
+//
+//go:embed ui/app.js
+var appJS string
+
+// appCSS is the style sheet of the page
+//
+//go:embed ui/app.css
+var appCSS string
+
+// themeJS sets the colour theme before the page is painted
+//
+//go:embed ui/theme.js
+var themeJS string
+
 // helpHTML is the Help page (swimlane diagrams of every task), stored inside the program
 //
 //go:embed help.html
@@ -58,34 +73,54 @@ type server struct {
 	busy       sync.Mutex // held while a change runs, so only one change runs at a time
 	cfg        Config     // current settings
 	configPath string     // where the settings file is
-	token      string     // secret that proves a request comes from our own page
+	token      string     // launch key: proves a request comes from our own window (handed to the launcher in a private file, never put in the page)
 	job        *Job       // the newest load or unload job (nil before the first); protected by mu
 	jobSeq     int        // running number of the last job; protected by mu
 	modelRun   sync.Mutex // held while a load or unload runs; Apply and Rollback wait for it, saving settings does not
+	uiDir      string     // folder to read the page files from (UI work only; empty: the page of the program)
 	quit       func()     // ends the window program (set when the window runs; nil in tests); used by Stop vLLM when the user asks to close the window afterwards
+}
+
+// apiVersion is the version of the contract between the page and the program (see api-contract.json); it changes only when the contract breaks
+const apiVersion = 1
+
+// Permissions tells the page what the person at this window may do; the page only draws its buttons from it (the program still checks every change itself)
+type Permissions struct {
+	Install      bool `json:"install"`      // may install KslotFit
+	SaveSettings bool `json:"saveSettings"` // may save settings
+	Apply        bool `json:"apply"`        // may apply and undo a slot change
+	LoadModels   bool `json:"loadModels"`   // may load, unload, force-load and stop models
+}
+
+// permissionsFor gives the permissions of the person at this window; today only the administrator may change things
+func permissionsFor(root bool) Permissions {
+	// One rule in one place: when the rules change, only this function changes
+	return Permissions{Install: root, SaveSettings: root, Apply: root, LoadModels: root}
 }
 
 // stateAnswer is what the page receives when it asks for the current picture
 type stateAnswer struct {
-	Version    string       `json:"version"`    // kslotfit version
-	Root       bool         `json:"root"`       // true when changes are possible
-	Installed  bool         `json:"installed"`  // true when the settings file exists
-	ConfigPath string       `json:"configPath"` // where the settings file is
-	Config     Config       `json:"config"`     // current settings
-	Error      string       `json:"error"`      // filled when the state could not be read
-	State      State        `json:"state"`      // live state
-	Budget     BudgetResult `json:"budget"`     // result of the budget
-	Warnings   []string     `json:"warnings"`   // warnings from the live state
-	Backup     string       `json:"backup"`     // file name of the newest ConfigMap backup, empty when there is none
-	Load       Load         `json:"load"`       // what a change could interrupt right now
-	BackupInfo BackupInfo   `json:"backupInfo"` // where the backups are, how many, and whether the next one fits
-	Proof      ProofInfo    `json:"proof"`      // whether rollback is proven on this machine
-	Monitor    bool         `json:"monitor"`    // true when Kubernetes is not reachable and only the GPU side is shown
-	Models     []Model      `json:"models"`     // installed vLLM models with state and memory need
-	ModelsErr  string       `json:"modelsErr"`  // filled when the models could not be listed
-	Job        *JobView     `json:"job"`        // the newest load or unload job, nil before the first
-	Alarm      Alarm        `json:"alarm"`      // the memory alarm: active while a model loads or unloads and little memory is free
-	Source     DataSource   `json:"source"`     // which login the cluster facts are read with (shown to every user as a banner)
+	Version    string       `json:"version"`     // kslotfit version
+	APIVersion int          `json:"apiVersion"`  // version of the contract between the page and the program
+	Root       bool         `json:"root"`        // true when the window runs as administrator (shown as the role)
+	Perms      Permissions  `json:"permissions"` // what the person may do; the page draws its buttons from this
+	Installed  bool         `json:"installed"`   // true when the settings file exists
+	ConfigPath string       `json:"configPath"`  // where the settings file is
+	Config     Config       `json:"config"`      // current settings
+	Error      string       `json:"error"`       // filled when the state could not be read
+	State      State        `json:"state"`       // live state
+	Budget     BudgetResult `json:"budget"`      // result of the budget
+	Warnings   []string     `json:"warnings"`    // warnings from the live state
+	Backup     string       `json:"backup"`      // file name of the newest ConfigMap backup, empty when there is none
+	Load       Load         `json:"load"`        // what a change could interrupt right now
+	BackupInfo BackupInfo   `json:"backupInfo"`  // where the backups are, how many, and whether the next one fits
+	Proof      ProofInfo    `json:"proof"`       // whether rollback is proven on this machine
+	Monitor    bool         `json:"monitor"`     // true when Kubernetes is not reachable and only the GPU side is shown
+	Models     []Model      `json:"models"`      // installed vLLM models with state and memory need
+	ModelsErr  string       `json:"modelsErr"`   // filled when the models could not be listed
+	Job        *JobView     `json:"job"`         // the newest load or unload job, nil before the first
+	Alarm      Alarm        `json:"alarm"`       // the memory alarm: active while a model loads or unloads and little memory is free
+	Source     DataSource   `json:"source"`      // which login the cluster facts are read with (shown to every user as a banner)
 }
 
 // newToken creates a random secret for this run of the window
@@ -137,8 +172,15 @@ func (s *server) guard(changing bool, h http.HandlerFunc) http.HandlerFunc {
 			// Stop here
 			return
 		}
-		// Changing addresses need the POST method and the secret of our own page
-		if changing && (r.Method != http.MethodPost || !tokenOK(r.Header.Get("X-KslotFit-Token"), s.token)) {
+		// Every address of the interface (reads and changes) needs the launch key of this window
+		if strings.HasPrefix(r.URL.Path, "/api/") && !tokenOK(r.Header.Get("X-KslotFit-Token"), s.token) {
+			// Answer "forbidden"
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "request did not come from the KslotFit window"})
+			// Stop here
+			return
+		}
+		// Changing addresses also need the POST method
+		if changing && r.Method != http.MethodPost {
 			// Answer "forbidden"
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "request did not come from the KslotFit window"})
 			// Stop here
@@ -182,7 +224,61 @@ func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
-// handleIndex serves the page with the secret placed inside it
+// uiFile is one static file of the page: its text and its content type
+type uiFile struct {
+	body string // the file text
+	kind string // the content type
+}
+
+// uiFiles are the only files served under /ui/ (a fixed list, so no other path can be asked for)
+func uiFiles() map[string]uiFile {
+	// The three files of the page
+	return map[string]uiFile{
+		"app.js":   {appJS, "text/javascript; charset=utf-8"},
+		"app.css":  {appCSS, "text/css; charset=utf-8"},
+		"theme.js": {themeJS, "text/javascript; charset=utf-8"},
+	}
+}
+
+// handleUI serves one static file of the page (code or style, never any secret)
+func (s *server) handleUI(w http.ResponseWriter, r *http.Request) {
+	// The file name is what follows /ui/
+	name := strings.TrimPrefix(r.URL.Path, "/ui/")
+	// Only the listed names exist (this also refuses any path with a slash or dots)
+	f, ok := uiFiles()[name]
+	// Everything else does not exist
+	if !ok {
+		// Answer "not found"
+		http.NotFound(w, r)
+		// Stop here
+		return
+	}
+	// The text: from the program, or from the UI folder when the window was started with --ui-dir
+	body, err := s.uiText(name, f.body)
+	// A problem with the UI folder is said plainly
+	if err != nil {
+		// Answer "server error" with the reason
+		http.Error(w, "UI folder problem: "+err.Error(), http.StatusInternalServerError)
+		// Stop here
+		return
+	}
+	// Say what kind of file it is
+	w.Header().Set("Content-Type", f.kind)
+	// The browser must not guess another type
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Always ask again, so a changed file shows at once
+	w.Header().Set("Cache-Control", "no-cache")
+	// Send the file
+	fmt.Fprint(w, body)
+}
+
+// pageCSP is the content policy of the window page: scripts only from this window itself (no inline script), nothing from other sites
+const pageCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// helpCSP is the policy of the Help page, which still has a script of its own inside it (it holds no key and changes nothing)
+const helpCSP = "default-src 'self' 'unsafe-inline'"
+
+// handleIndex serves the page shell: fixed text with no secret in it
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// Only the start address serves the page
 	if r.URL.Path != "/" {
@@ -197,10 +293,19 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// Forbid other sites from showing this page inside a frame
 	w.Header().Set("X-Frame-Options", "DENY")
-	// Allow only content that comes from this page itself
-	w.Header().Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
-	// Send the page with the secret filled in
-	fmt.Fprint(w, strings.ReplaceAll(indexHTML, "{{TOKEN}}", s.token))
+	// Allow only scripts that come from this window itself
+	w.Header().Set("Content-Security-Policy", pageCSP)
+	// The page: from the program, or from the UI folder when the window was started with --ui-dir
+	page, err := s.pageText()
+	// A problem with the UI folder is said plainly
+	if err != nil {
+		// Answer "server error" with the reason
+		http.Error(w, "UI folder problem: "+err.Error(), http.StatusInternalServerError)
+		// Stop here
+		return
+	}
+	// Send the page as it is
+	fmt.Fprint(w, page)
 }
 
 // handleHelp serves the Help page: fixed text and diagrams, no secret, nothing that changes the cluster
@@ -212,7 +317,7 @@ func (s *server) handleHelp(w http.ResponseWriter, r *http.Request) {
 	// Forbid other sites from showing this page inside a frame
 	w.Header().Set("X-Frame-Options", "DENY")
 	// Allow only content that comes from this page itself
-	w.Header().Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", helpCSP)
 	// Send the page as it is
 	fmt.Fprint(w, helpHTML)
 }
@@ -234,7 +339,7 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	// Release the lock at once so that reading never waits for a change
 	s.mu.Unlock()
 	// Fill the fixed part of the answer
-	a := stateAnswer{Version: version, Root: isRoot(), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}, Source: describeSource(cfg)}
+	a := stateAnswer{Version: version, APIVersion: apiVersion, Root: isRoot(), Perms: permissionsFor(isRoot()), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}, Source: describeSource(cfg)}
 	// Find the newest backup (only root can list the root-only folder); its name tells the page that a rollback is possible
 	if files, _ := filepath.Glob(filepath.Join(cfg.BackupDir, cfg.ConfigMapName+"-*.json")); len(files) > 0 {
 		// Sort the names so that the newest is last
@@ -1316,6 +1421,35 @@ func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"log": strings.Join(lines, "\n")})
 }
 
+// apiRoute is one address of the interface between the page and the program
+type apiRoute struct {
+	path     string           // the address
+	changing bool             // true when it changes something (POST and the launch key); false when it only reads (GET and the launch key)
+	handler  http.HandlerFunc // what answers it
+}
+
+// apiRoutes is the one list of interface addresses; the contract file api-contract.json must say the same (a test compares them)
+func (s *server) apiRoutes() []apiRoute {
+	// Reads first, then changes
+	return []apiRoute{
+		{"/api/state", false, s.handleState},              // current picture
+		{"/api/compute", false, s.handleCompute},          // share of GPU time per workload
+		{"/api/plan", false, s.handlePlan},                // the plan for typed sizes
+		{"/api/install-info", false, s.handleInstallInfo}, // prerequisites and machine check
+		{"/api/log", false, s.handleLog},                  // change history
+		{"/api/model-check", false, s.handleModelCheck},   // checks before a load or unload
+		{"/api/install", true, s.handleInstall},           // install
+		{"/api/settings", true, s.handleSettings},         // save settings
+		{"/api/apply", true, s.handleApply},               // apply
+		{"/api/rollback", true, s.handleRollback},         // rollback
+		{"/api/model-load", true, s.handleModelLoad},      // load a model
+		{"/api/model-unload", true, s.handleModelUnload},  // unload a model
+		{"/api/model-force", true, s.handleModelForce},    // force load: the same rights as a load
+		{"/api/model-stop", true, s.handleModelStop},      // stop models
+		{"/api/quit", true, s.handleQuit},                 // close the window
+	}
+}
+
 // routes connects every address of the window with its handler
 func (s *server) routes() http.Handler {
 	// Create the address table
@@ -1324,42 +1458,40 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/", s.guard(false, s.handleIndex))
 	// The logos (fixed list of names)
 	mux.HandleFunc("/assets/", s.guard(false, s.handleAsset))
+	// The code and style of the page (fixed list of names)
+	mux.HandleFunc("/ui/", s.guard(false, s.handleUI))
 	// The Help page (read-only, same host check as every other address)
 	mux.HandleFunc("/help", s.guard(false, s.handleHelp))
-	// Read-only: current picture
-	mux.HandleFunc("/api/state", s.guard(false, s.handleState))
-	// Read-only: share of GPU time per workload
-	mux.HandleFunc("/api/compute", s.guard(false, s.handleCompute))
-	// The plan for typed sizes (read-only)
-	mux.HandleFunc("/api/plan", s.guard(false, s.handlePlan))
-	// Read-only: prerequisites and machine check
-	mux.HandleFunc("/api/install-info", s.guard(false, s.handleInstallInfo))
-	// Read-only: change history
-	mux.HandleFunc("/api/log", s.guard(false, s.handleLog))
-	// Changing: install
-	mux.HandleFunc("/api/install", s.guard(true, s.handleInstall))
-	// Changing: save settings
-	mux.HandleFunc("/api/settings", s.guard(true, s.handleSettings))
-	// Changing: apply
-	mux.HandleFunc("/api/apply", s.guard(true, s.handleApply))
-	// Changing: rollback
-	mux.HandleFunc("/api/rollback", s.guard(true, s.handleRollback))
-	// Checks before a load or unload (read only)
-	mux.HandleFunc("/api/model-check", s.guard(false, s.handleModelCheck))
-	// Load a model (changing)
-	mux.HandleFunc("/api/model-load", s.guard(true, s.handleModelLoad))
-	// Unload a model (changing)
-	mux.HandleFunc("/api/model-unload", s.guard(true, s.handleModelUnload))
-	// Force load: a change, so it needs the same token and administrator rights as a load
-	mux.HandleFunc("/api/model-force", s.guard(true, s.handleModelForce))
-	mux.HandleFunc("/api/model-stop", s.guard(true, s.handleModelStop))
-	mux.HandleFunc("/api/quit", s.guard(true, s.handleQuit))
+	// Every address of the interface, from the one list
+	for _, r := range s.apiRoutes() {
+		// Reads and changes get the same gate: host check, launch key and, for changes, POST
+		mux.HandleFunc(r.path, s.guard(r.changing, r.handler))
+	}
 	// Return the table
 	return mux
 }
 
 // runGUI starts the window and stays until the program is stopped with Ctrl+C
-func runGUI(cfg Config, configPath string) int {
+func runGUI(cfg Config, configPath, uiDir string) int {
+	// UI work: check the folder first and say clearly that the window is in development mode
+	if uiDir != "" {
+		// A relative folder becomes a full path
+		abs, err := filepath.Abs(uiDir)
+		// A folder that cannot be resolved is refused
+		if err == nil {
+			// Use the full path
+			uiDir = abs
+		}
+		// The folder and its files must pass the checks
+		if err := checkUIDir(uiDir); err != nil {
+			// Say why and stop; nothing is started
+			fmt.Println(symbolFail + " --ui-dir refused: " + err.Error())
+			// Report the refusal
+			return exitRefused
+		}
+		// Warn: the page comes from this folder, not from the program
+		fmt.Println(symbolWarn + " UI folder in use: " + uiDir + " (development mode; the page is read from this folder at every reload)")
+	}
 	// Check first that the port is free and suggest another one if not
 	if free, suggestion := portFree(cfg.ListenAddress); !free {
 		// Explain and stop without taking any port silently
@@ -1376,8 +1508,12 @@ func runGUI(cfg Config, configPath string) int {
 		// Report the error
 		return exitError
 	}
+	// Leave the key for the launcher in a private file; this happens before the port opens, so the launcher finds it as soon as the window listens
+	keyPath, keyErr := writeLaunchKey(token, isRoot())
+	// Remember the file so that every way out removes it
+	launchKeyPath = keyPath
 	// Prepare the server data
-	s := &server{cfg: cfg, configPath: configPath, token: token, quit: func() { fmt.Println("KslotFit window closed from the page"); os.Exit(exitOK) }}
+	s := &server{cfg: cfg, configPath: configPath, token: token, uiDir: uiDir, quit: func() { fmt.Println("KslotFit window closed from the page"); exitWindow(exitOK) }}
 	// Open the local port
 	ln, err := net.Listen("tcp", cfg.ListenAddress)
 	// A port that cannot be opened stops the window
@@ -1387,8 +1523,19 @@ func runGUI(cfg Config, configPath string) int {
 		// Report the error
 		return exitError
 	}
-	// Tell the user where to look
-	fmt.Println("KslotFit window: http://" + cfg.ListenAddress + "  (this machine only; stop with Ctrl+C)")
+	// Tell the user where to look; the key is shown only in a terminal window (a person reads it), never in a log file
+	if stdoutIsTerminal() {
+		// The address with the key after the # sign: the browser keeps that part to itself
+		fmt.Println("KslotFit window: http://" + cfg.ListenAddress + "/#k=" + token + "  (this machine only; stop with Ctrl+C)")
+	} else {
+		// Without a terminal the launcher opens the window with the key
+		fmt.Println("KslotFit window: http://" + cfg.ListenAddress + "  (this machine only; open it from the KslotFit icon)")
+	}
+	// A key file that could not be written only matters when no terminal shows the key
+	if keyErr != nil {
+		// Say what happened
+		fmt.Println(symbolWarn + " the launch key could not be left for the launcher (" + keyErr.Error() + "); start from a terminal to see it")
+	}
 	// Say whether changes are possible in this run
 	if isRoot() {
 		// Started with sudo
@@ -1412,14 +1559,14 @@ func runGUI(cfg Config, configPath string) int {
 				// Say goodbye and end the program
 				fmt.Println("KslotFit window stopped")
 				// End with success
-				os.Exit(exitOK)
+				exitWindow(exitOK)
 			}
 			// A change is running and the user pressed twice: stop anyway and say what that means
 			if warned {
 				// Warn about the possible half-done change
 				fmt.Println(symbolFail + " stopped during a change; check the state with: kslotfit report (newest backup is in " + cfg.BackupDir + ")")
 				// End with an error
-				os.Exit(exitError)
+				exitWindow(exitError)
 			}
 			// First press during a change: explain and keep working
 			warned = true

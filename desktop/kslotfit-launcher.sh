@@ -19,6 +19,16 @@ if [ "$GUI" = 0 ] && [ ! -t 0 ]; then                      # no pop-ups and no t
   done
   exit 1                                                   # nothing to show a question with: stop
 fi
+key_url() {                                                # prints the address with the launch key after the # sign (the browser never sends that part to the server)
+  local F BEST="" K                                        # candidate file, the newest readable key file, the key text
+  for F in /run/kslotfit/window.key "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kslotfit/window.key"; do   # the administrator window leaves its key in the first, a normal window in the second
+    [ -r "$F" ] || continue                                # not there or not readable by this user: skip it
+    if [ -z "$BEST" ] || [ "$F" -nt "$BEST" ]; then BEST="$F"; fi   # keep the newest one
+  done
+  K=""                                                     # no key yet
+  [ -n "$BEST" ] && K="$(head -c 130 "$BEST" 2>/dev/null | tr -d '\n')"   # read it (at most 130 characters)
+  if [[ "$K" =~ ^[0-9a-f]{16,128}$ ]]; then printf '%s/#k=%s' "${URL%/}" "$K"; else printf '%s' "$URL"; fi   # a key of the right shape goes in; otherwise the plain address
+}
 running() { ss -ltn 2>/dev/null | grep -q ":{{PORT}} "; }      # true when something listens on the window port: a window runs
 ask_password() {                                           # asks for the administrator password and checks it; up to 3 tries; $1 says what the password is for (started, restarted or stopped); the password is kept only in the variable PW
   local TRY=1                                              # the number of the current try
@@ -81,7 +91,7 @@ if [ "$GUI" = 0 ]; then                                    # terminal: ask until
   fi
 fi
 if [ "$CHOICE" = open ]; then                              # only open the page
-  xdg-open "$URL" >/dev/null 2>&1                          # open the page in the browser
+  xdg-open "$(key_url)" >/dev/null 2>&1                    # open the page in the browser, with the key
   sleep 1                                                  # give the browser a moment before this launcher ends
   exit 0                                                   # nothing else to do
 fi
@@ -104,7 +114,7 @@ if ! wait_until_ready; then                                # the window did not 
   if [ "$GUI" = 1 ]; then zenity --error --title="$TITLE" --text="$MSG" 2>/dev/null; else echo "$MSG"; sleep 3; fi   # tell the user
   exit 1                                                   # stop here
 fi
-xdg-open "$URL" >/dev/null 2>&1                            # open the page in the browser
+xdg-open "$(key_url)" >/dev/null 2>&1                      # open the page in the browser, with the key
 if [ "$GUI" = 0 ]; then exit 0; fi                         # terminal: the window runs in the background, nothing more to show
 if [ "$CHOICE" = admin ]; then WHO="as administrator"; else WHO="as normal user (view only)"; fi   # words for the status pop-up
 OUT="$(mktemp)"                                            # a small file that holds the answer of the status pop-up
