@@ -33,6 +33,21 @@ import (
 //go:embed index.html
 var indexHTML string
 
+// appJS, appCSS and themeJS are the code and the look of the page, kept in their own files so they can change without touching the rest
+//
+//go:embed ui/app.js
+var appJS string
+
+// appCSS is the style sheet of the page
+//
+//go:embed ui/app.css
+var appCSS string
+
+// themeJS sets the colour theme before the page is painted
+//
+//go:embed ui/theme.js
+var themeJS string
+
 // helpHTML is the Help page (swimlane diagrams of every task), stored inside the program
 //
 //go:embed help.html
@@ -180,6 +195,45 @@ func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "max-age=300")
 	// Send the picture
 	w.Write(data)
+}
+
+// uiFile is one static file of the page: its text and its content type
+type uiFile struct {
+	body string // the file text
+	kind string // the content type
+}
+
+// uiFiles are the only files served under /ui/ (a fixed list, so no other path can be asked for)
+func uiFiles() map[string]uiFile {
+	// The three files of the page
+	return map[string]uiFile{
+		"app.js":   {appJS, "text/javascript; charset=utf-8"},
+		"app.css":  {appCSS, "text/css; charset=utf-8"},
+		"theme.js": {themeJS, "text/javascript; charset=utf-8"},
+	}
+}
+
+// handleUI serves one static file of the page (code or style, never any secret)
+func (s *server) handleUI(w http.ResponseWriter, r *http.Request) {
+	// The file name is what follows /ui/
+	name := strings.TrimPrefix(r.URL.Path, "/ui/")
+	// Only the listed names exist (this also refuses any path with a slash or dots)
+	f, ok := uiFiles()[name]
+	// Everything else does not exist
+	if !ok {
+		// Answer "not found"
+		http.NotFound(w, r)
+		// Stop here
+		return
+	}
+	// Say what kind of file it is
+	w.Header().Set("Content-Type", f.kind)
+	// The browser must not guess another type
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Always ask again, so a changed file shows at once
+	w.Header().Set("Cache-Control", "no-cache")
+	// Send the file
+	fmt.Fprint(w, f.body)
 }
 
 // handleIndex serves the page with the secret placed inside it
@@ -1324,6 +1378,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/", s.guard(false, s.handleIndex))
 	// The logos (fixed list of names)
 	mux.HandleFunc("/assets/", s.guard(false, s.handleAsset))
+	mux.HandleFunc("/ui/", s.guard(false, s.handleUI))
 	// The Help page (read-only, same host check as every other address)
 	mux.HandleFunc("/help", s.guard(false, s.handleHelp))
 	// Read-only: current picture

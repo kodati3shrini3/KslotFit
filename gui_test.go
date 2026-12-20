@@ -392,15 +392,17 @@ func TestWindowServesItsLogos(t *testing.T) {
 
 // TestPageNamesKslotFitAndUsesSlots proves the page shows the product logo, the About box with the maker's logo, every picture it asks for exists, and the old words are gone
 func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
+	// The page is made of four parts (page, code, style, theme); the words must be found in the whole
+	wholePage := indexHTML + appJS + appCSS + themeJS
 	// The title and the logos the page must carry
 	for _, want := range []string{"<title>KslotFit: GPU slots for K3s pods</title>", `src="/assets/kslotfit-logo.png"`, `src="/assets/kslotfit-icon.png"`, `id="aboutdlg"`, `src="/assets/termgate-logo.png"`, `href="/assets/favicon.png"`, "#aboutbtn", "#c91525", "#f4b400", "#142c55"} {
 		// Look for it in the page
-		if !strings.Contains(indexHTML, want) {
+		if !strings.Contains(wholePage, want) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
 	// Every /assets/ picture that the page names must be on the served list
-	for _, m := range regexp.MustCompile(`/assets/([A-Za-z0-9._-]+)`).FindAllStringSubmatch(indexHTML, -1) {
+	for _, m := range regexp.MustCompile(`/assets/([A-Za-z0-9._-]+)`).FindAllStringSubmatch(wholePage, -1) {
 		// Check the name
 		if !assetNames[m[1]] {
 			t.Errorf("the page asks for /assets/%s, which is not served", m[1])
@@ -411,15 +413,15 @@ func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
 		t.Fatal("PlanRow has no field Slice any more: the page reads it as r.Slice")
 	}
 	// A page that reads r.Slot instead finds nothing and shows every slot as "Extra"
-	if regexp.MustCompile(`\.Slot\b`).MatchString(indexHTML) {
+	if regexp.MustCompile(`\.Slot\b`).MatchString(wholePage) {
 		t.Error("the page reads a field .Slot: the plan rows carry .Slice, so every slot would show as Extra")
 	}
 	// ... and it must really read the number
-	if !strings.Contains(indexHTML, "r.Slice") {
+	if !strings.Contains(wholePage, "r.Slice") {
 		t.Error("the page never reads r.Slice")
 	}
 	// The old product name and the old word for a planned size must not be shown any more (the old name is written in two parts so that a search for it finds nothing); the data field .Slice is allowed
-	shown := strings.ReplaceAll(indexHTML, ".Slice", "")
+	shown := strings.ReplaceAll(wholePage, ".Slice", "")
 	for _, old := range []string{"opti" + "-GPU", "Slice", "slices ", "slice "} {
 		// Look for it in the page text
 		if strings.Contains(shown, old) {
@@ -451,8 +453,8 @@ func TestHelpPageIsServed(t *testing.T) {
 	if w := get(h, "/help", "evil.example.com"); w.Code != http.StatusForbidden {
 		t.Errorf("foreign host got code %d, want 403", w.Code)
 	}
-	// The window page links to it with a Help button
-	if i := get(h, "/", "127.0.0.1:8762").Body.String(); !strings.Contains(i, `id="helpbtn"`) || !strings.Contains(i, `"/help"`) {
+	// The window page links to it with a Help button (the button is in the page, the link in the page code)
+	if i := get(h, "/", "127.0.0.1:8762").Body.String() + appJS; !strings.Contains(i, `id="helpbtn"`) || !strings.Contains(i, `"/help"`) {
 		t.Error("the window has no Help button")
 	}
 }
