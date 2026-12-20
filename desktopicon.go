@@ -156,10 +156,7 @@ func writeEmbedded(name, dest string, mode os.FileMode, repl map[string]string) 
 	return os.Rename(tmp, dest)
 }
 
-// installDesktop places launcher, icon, menu entry and the desktop icon; a problem is a warning and never stops the install
-func installDesktop(cfg Config) []string { return installDesktopIn(cfg, "en") }
-
-// installDesktopIn is installDesktop with the steps written in a language
+// installDesktopIn places launcher, icon, menu entry and the desktop icon with the steps written in a language; a problem is a warning and never stops the install
 func installDesktopIn(cfg Config, lang string) []string {
 	// What was done, for the user
 	var done []string
@@ -227,7 +224,7 @@ func installDesktopIn(cfg Config, lang string) []string {
 	return done
 }
 
-// desktopFilesToRemove lists what installDesktop placed, for uninstall
+// desktopFilesToRemove lists what installDesktopIn placed, for uninstall
 func desktopFilesToRemove() []string {
 	// The system files
 	list := []string{launcherPath(), filepath.Join(iconDir, "kslotfit.svg"), filepath.Join(menuDir, "kslotfit.desktop")}

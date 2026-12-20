@@ -29,7 +29,6 @@ type modelCluster struct {
 	podsGone     int            // number of pod-checks after which an unloading model has no pod left
 	podChecks    int            // pod-checks so far
 	scaled       []string       // every scale call, e.g. "gemma=1"
-	metrics      string         // text of the model's metrics page
 }
 
 // run answers one pretend command
