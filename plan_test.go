@@ -357,7 +357,7 @@ func TestPlanEndpoint(t *testing.T) {
 	// A test server with a pretend cluster
 	_, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
 	// Ask for the plan of two typed sizes
-	code, out := call(h, "GET", "/api/plan?sizes=5,3", "127.0.0.1:8762", "", "")
+	code, out := call(h, "GET", "/api/plan?sizes=5,3", "127.0.0.1:8762", "secret", "")
 	// The answer must carry a budget with the plan and no error
 	bu, _ := out["budget"].(map[string]any)
 	// Check the answer
@@ -383,17 +383,17 @@ func TestPlanEndpoint(t *testing.T) {
 		}
 	}
 	// Text instead of a number is answered with an error text, not a crash
-	if _, bad := call(h, "GET", "/api/plan?sizes=5,x", "127.0.0.1:8762", "", ""); bad["error"] == "" {
+	if _, bad := call(h, "GET", "/api/plan?sizes=5,x", "127.0.0.1:8762", "secret", ""); bad["error"] == "" {
 		// Report the missing error
 		t.Fatalf("bad size not refused: %v", bad)
 	}
 	// Zero is refused as well
-	if _, bad := call(h, "GET", "/api/plan?sizes=0", "127.0.0.1:8762", "", ""); bad["error"] == "" {
+	if _, bad := call(h, "GET", "/api/plan?sizes=0", "127.0.0.1:8762", "secret", ""); bad["error"] == "" {
 		// Report the missing error
 		t.Fatalf("zero not refused: %v", bad)
 	}
 	// An empty list is allowed: the default size applies
-	if _, ok := call(h, "GET", "/api/plan?sizes=", "127.0.0.1:8762", "", ""); ok["error"] != "" {
+	if _, ok := call(h, "GET", "/api/plan?sizes=", "127.0.0.1:8762", "secret", ""); ok["error"] != "" {
 		// Report the wrong refusal
 		t.Fatalf("empty list refused: %v", ok)
 	}

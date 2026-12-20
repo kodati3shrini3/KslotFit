@@ -233,10 +233,15 @@
   <div class="buttons"><button class="act" id="aboutclose" type="button">Close</button></div>
 </dialog>
 
-<script>
-// The secret that proves a request comes from this page (filled in by KslotFit when the page is served)
-const TOKEN = "{{TOKEN}}";
-</script>
+<!-- Shown only when the page has no launch key (a bookmark of the plain address) -->
+<div id="nokey" class="nokey" hidden>
+  <div class="nokeybox">
+    <h2>Open KslotFit from its icon</h2>
+    <p id="nokeywhy"></p>
+    <p>Open KslotFit from its icon (application menu or desktop). The icon opens this window with its key.</p>
+    <p>If you started it in a terminal, open the address that the terminal printed, including the part after the # sign.</p>
+  </div>
+</div>
 <!-- The page code lives in its own file, so the look and the code can change without touching the program -->
 <script src="/ui/app.js"></script>
 </body>

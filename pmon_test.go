@@ -163,6 +163,8 @@ func TestHandleCompute(t *testing.T) {
 	rec := httptest.NewRecorder()
 	// Build the request for the local host
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8762/api/compute", nil)
+	// The test window's key goes with every request
+	req.Header.Set("X-KslotFit-Token", "t")
 	// Call the handler through the guard
 	s.guard(false, s.handleCompute)(rec, req)
 	// Read the answer

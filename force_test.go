@@ -360,7 +360,7 @@ func TestForceRoute(t *testing.T) {
 		t.Fatalf("the normal load must be refused by green, got %d", code)
 	}
 	// The state offers Force load for the model
-	_, st := call(h, "GET", "/api/state", host, "", "")
+	_, st := call(h, "GET", "/api/state", host, tok, "")
 	// Find the stopped model
 	found := false
 	// Look at every model
@@ -379,7 +379,7 @@ func TestForceRoute(t *testing.T) {
 		t.Fatalf("the state must offer Force load for the stopped model: %v", st["models"])
 	}
 	// The check for a forced load is allowed and shows the ceiling line
-	_, ck := call(h, "GET", "/api/model-check?action=force&name="+name, host, "", "")
+	_, ck := call(h, "GET", "/api/model-check?action=force&name="+name, host, tok, "")
 	// Check
 	if ck["allowed"] != true || !strings.Contains(toJSON(ck["checks"]), "Ceiling for a forced load") {
 		// Report
@@ -419,7 +419,7 @@ func TestForceRoute(t *testing.T) {
 		t.Fatalf("scaled: %v", mc.scaled)
 	}
 	// The job says it was forced, and its log starts with the warning
-	_, st = call(h, "GET", "/api/state", host, "", "")
+	_, st = call(h, "GET", "/api/state", host, tok, "")
 	// The job
 	j, _ := st["job"].(map[string]any)
 	// Check

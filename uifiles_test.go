@@ -49,8 +49,8 @@ func TestPageUsesItsFiles(t *testing.T) {
 	}
 	// Find every inline script (a script tag without a source)
 	inline := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindAllStringSubmatch(indexHTML, -1)
-	// At most one inline script is allowed, and it only holds the secret
-	if len(inline) > 1 || (len(inline) == 1 && strings.Contains(strings.ReplaceAll(inline[0][1], "const TOKEN", ""), "function")) {
+	// No inline script is allowed at all: the page policy forbids it
+	if len(inline) != 0 {
 		t.Errorf("the page keeps code of its own: %d inline script(s)", len(inline))
 	}
 }

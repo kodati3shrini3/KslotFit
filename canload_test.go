@@ -211,7 +211,7 @@ func TestStateCarriesCanLoad(t *testing.T) {
 	// Its handler
 	h := s.routes()
 	// Ask for the state
-	_, st := call(h, "GET", "/api/state", defaultConfig().ListenAddress, "", "")
+	_, st := call(h, "GET", "/api/state", defaultConfig().ListenAddress, "secret", "")
 	// The models
 	ms, _ := st["models"].([]any)
 	// Two models are expected

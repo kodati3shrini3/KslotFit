@@ -347,14 +347,14 @@ func TestModelEndpoints(t *testing.T) {
 	// Make the load work: ready at once
 	mc.readyAfter, mc.podsGone = 1, 1
 	// The state lists both models
-	_, st := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	_, st := call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// Two models are expected
 	if ms, _ := st["models"].([]any); len(ms) != 2 {
 		// Report
 		t.Fatalf("state has no models: %v", st["models"])
 	}
 	// The check for loading the stopped model gives an answer without changing anything
-	_, ck := call(h, "GET", "/api/model-check?action=load&name=gemma", "127.0.0.1:8762", "", "")
+	_, ck := call(h, "GET", "/api/model-check?action=load&name=gemma", "127.0.0.1:8762", "secret", "")
 	// Checks are expected, and nothing may have been scaled
 	if ck["error"] != "" || ck["checks"] == nil || len(mc.scaled) != 0 {
 		// Report
@@ -390,7 +390,7 @@ func TestModelEndpoints(t *testing.T) {
 		t.Fatalf("scaled: %v", mc.scaled)
 	}
 	// The state now carries the job
-	_, st = call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	_, st = call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// Its state is done
 	if j, _ := st["job"].(map[string]any); j == nil || j["state"] != "done" {
 		// Report
@@ -633,7 +633,7 @@ func TestSettingsSavedLargestFirst(t *testing.T) {
 		t.Fatalf("save failed: %d %v", code, out)
 	}
 	// What the window shows now
-	_, st := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	_, st := call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// The saved list
 	cfg, _ := st["config"].(map[string]any)
 	// Its sizes
@@ -903,7 +903,7 @@ func TestIdleModelIsNotBusy(t *testing.T) {
 	// The status of the request check for the running model
 	status := func() string {
 		// Ask for the unload checks
-		_, out := call(h, "GET", "/api/model-check?action=unload&name=m", "127.0.0.1:8762", "", "")
+		_, out := call(h, "GET", "/api/model-check?action=unload&name=m", "127.0.0.1:8762", "secret", "")
 		// Look through the checks
 		cs, _ := out["checks"].([]any)
 		// Find the one about requests

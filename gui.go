@@ -73,7 +73,7 @@ type server struct {
 	busy       sync.Mutex // held while a change runs, so only one change runs at a time
 	cfg        Config     // current settings
 	configPath string     // where the settings file is
-	token      string     // secret that proves a request comes from our own page
+	token      string     // launch key: proves a request comes from our own window (handed to the launcher in a private file, never put in the page)
 	job        *Job       // the newest load or unload job (nil before the first); protected by mu
 	jobSeq     int        // running number of the last job; protected by mu
 	modelRun   sync.Mutex // held while a load or unload runs; Apply and Rollback wait for it, saving settings does not
@@ -152,8 +152,15 @@ func (s *server) guard(changing bool, h http.HandlerFunc) http.HandlerFunc {
 			// Stop here
 			return
 		}
-		// Changing addresses need the POST method and the secret of our own page
-		if changing && (r.Method != http.MethodPost || !tokenOK(r.Header.Get("X-KslotFit-Token"), s.token)) {
+		// Every address of the interface (reads and changes) needs the launch key of this window
+		if strings.HasPrefix(r.URL.Path, "/api/") && !tokenOK(r.Header.Get("X-KslotFit-Token"), s.token) {
+			// Answer "forbidden"
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "request did not come from the KslotFit window"})
+			// Stop here
+			return
+		}
+		// Changing addresses also need the POST method
+		if changing && r.Method != http.MethodPost {
 			// Answer "forbidden"
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "request did not come from the KslotFit window"})
 			// Stop here
@@ -236,7 +243,13 @@ func (s *server) handleUI(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, f.body)
 }
 
-// handleIndex serves the page with the secret placed inside it
+// pageCSP is the content policy of the window page: scripts only from this window itself (no inline script), nothing from other sites
+const pageCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// helpCSP is the policy of the Help page, which still has a script of its own inside it (it holds no key and changes nothing)
+const helpCSP = "default-src 'self' 'unsafe-inline'"
+
+// handleIndex serves the page shell: fixed text with no secret in it
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// Only the start address serves the page
 	if r.URL.Path != "/" {
@@ -251,10 +264,10 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// Forbid other sites from showing this page inside a frame
 	w.Header().Set("X-Frame-Options", "DENY")
-	// Allow only content that comes from this page itself
-	w.Header().Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
-	// Send the page with the secret filled in
-	fmt.Fprint(w, strings.ReplaceAll(indexHTML, "{{TOKEN}}", s.token))
+	// Allow only scripts that come from this window itself
+	w.Header().Set("Content-Security-Policy", pageCSP)
+	// Send the page as it is
+	fmt.Fprint(w, indexHTML)
 }
 
 // handleHelp serves the Help page: fixed text and diagrams, no secret, nothing that changes the cluster
@@ -266,7 +279,7 @@ func (s *server) handleHelp(w http.ResponseWriter, r *http.Request) {
 	// Forbid other sites from showing this page inside a frame
 	w.Header().Set("X-Frame-Options", "DENY")
 	// Allow only content that comes from this page itself
-	w.Header().Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", helpCSP)
 	// Send the page as it is
 	fmt.Fprint(w, helpHTML)
 }
@@ -1431,8 +1444,12 @@ func runGUI(cfg Config, configPath string) int {
 		// Report the error
 		return exitError
 	}
+	// Leave the key for the launcher in a private file; this happens before the port opens, so the launcher finds it as soon as the window listens
+	keyPath, keyErr := writeLaunchKey(token, isRoot())
+	// Remember the file so that every way out removes it
+	launchKeyPath = keyPath
 	// Prepare the server data
-	s := &server{cfg: cfg, configPath: configPath, token: token, quit: func() { fmt.Println("KslotFit window closed from the page"); os.Exit(exitOK) }}
+	s := &server{cfg: cfg, configPath: configPath, token: token, quit: func() { fmt.Println("KslotFit window closed from the page"); exitWindow(exitOK) }}
 	// Open the local port
 	ln, err := net.Listen("tcp", cfg.ListenAddress)
 	// A port that cannot be opened stops the window
@@ -1442,8 +1459,19 @@ func runGUI(cfg Config, configPath string) int {
 		// Report the error
 		return exitError
 	}
-	// Tell the user where to look
-	fmt.Println("KslotFit window: http://" + cfg.ListenAddress + "  (this machine only; stop with Ctrl+C)")
+	// Tell the user where to look; the key is shown only in a terminal window (a person reads it), never in a log file
+	if stdoutIsTerminal() {
+		// The address with the key after the # sign: the browser keeps that part to itself
+		fmt.Println("KslotFit window: http://" + cfg.ListenAddress + "/#k=" + token + "  (this machine only; stop with Ctrl+C)")
+	} else {
+		// Without a terminal the launcher opens the window with the key
+		fmt.Println("KslotFit window: http://" + cfg.ListenAddress + "  (this machine only; open it from the KslotFit icon)")
+	}
+	// A key file that could not be written only matters when no terminal shows the key
+	if keyErr != nil {
+		// Say what happened
+		fmt.Println(symbolWarn + " the launch key could not be left for the launcher (" + keyErr.Error() + "); start from a terminal to see it")
+	}
 	// Say whether changes are possible in this run
 	if isRoot() {
 		// Started with sudo
@@ -1467,14 +1495,14 @@ func runGUI(cfg Config, configPath string) int {
 				// Say goodbye and end the program
 				fmt.Println("KslotFit window stopped")
 				// End with success
-				os.Exit(exitOK)
+				exitWindow(exitOK)
 			}
 			// A change is running and the user pressed twice: stop anyway and say what that means
 			if warned {
 				// Warn about the possible half-done change
 				fmt.Println(symbolFail + " stopped during a change; check the state with: kslotfit report (newest backup is in " + cfg.BackupDir + ")")
 				// End with an error
-				os.Exit(exitError)
+				exitWindow(exitError)
 			}
 			// First press during a change: explain and keep working
 			warned = true

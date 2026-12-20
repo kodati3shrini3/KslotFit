@@ -69,7 +69,7 @@ func TestGuiState(t *testing.T) {
 	// Pretend cluster with 2 slots
 	_, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
 	// Ask for the picture
-	code, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	code, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// Take the state and the budget from the answer
 	st, _ := out["state"].(map[string]any)
 	// Take the budget from the answer
@@ -81,20 +81,14 @@ func TestGuiState(t *testing.T) {
 	}
 }
 
-// TestGuiPageCarriesToken checks that the page is served with the secret filled in
-func TestGuiPageCarriesToken(t *testing.T) {
+// TestGuiPageCarriesNoSecret checks that the page is served as fixed text: no secret and no placeholder in it
+func TestGuiPageCarriesNoSecret(t *testing.T) {
 	// Pretend cluster
 	_, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
-	// Build a request for the page
-	r := httptest.NewRequest("GET", "/", nil)
-	// Use the local host name
-	r.Host = "localhost:8762"
-	// Record the answer
-	w := httptest.NewRecorder()
-	// Let the window answer
-	h.ServeHTTP(w, r)
-	// The page must contain the secret and no placeholder
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `const TOKEN = "secret"`) || strings.Contains(w.Body.String(), "{{TOKEN}}") {
+	// Ask for the page with the local host name
+	w := get(h, "/", "localhost:8762")
+	// The page must be served, without the key and without a placeholder
+	if w.Code != 200 || strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), "{{TOKEN}}") {
 		// Report the wrong page
 		t.Fatalf("code %d", w.Code)
 	}
@@ -155,7 +149,7 @@ func TestGuiInstallAndSettings(t *testing.T) {
 	// Build the window
 	s, h := newTestServer(t, f)
 	// The prerequisites must list warnings and the machine check must pass
-	code, info := call(h, "GET", "/api/install-info", "127.0.0.1:8762", "", "")
+	code, info := call(h, "GET", "/api/install-info", "127.0.0.1:8762", "secret", "")
 	// Check the answer
 	if code != 200 || info["pass"] != true || len(info["notices"].([]any)) < 5 {
 		// Report the wrong answer
@@ -248,7 +242,7 @@ func TestWindowAnswersWhileAChangeRuns(t *testing.T) {
 	// Release it when the test ends
 	defer s.busy.Unlock()
 	// The state must still be answered at once
-	code, out := call(h, http.MethodGet, "/api/state", "127.0.0.1:8762", "", "")
+	code, out := call(h, http.MethodGet, "/api/state", "127.0.0.1:8762", "secret", "")
 	// Check the answer
 	if code != http.StatusOK || out["version"] == nil {
 		t.Fatalf("state was not answered during a change: %d %v", code, out)

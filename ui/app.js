@@ -170,12 +170,42 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 // Show a number with one decimal place
 const gib = n => (Math.round(n * 10) / 10).toFixed(1) + " GiB";
 
-// Ask KslotFit a question (GET) or send a change (POST with the secret)
+// The launch key of this window: it comes after the # sign of the address (the browser never sends that part to the server), is kept for this tab only
+// and is taken out of the address bar. Without it the page cannot ask anything.
+let KEY = "";
+try {
+  // Look for k=... in the part after the # sign
+  const m = /(?:^|[#&])k=([0-9a-f]{16,128})(?:&|$)/.exec(location.hash);
+  // A key in the address: keep it and clean the address bar
+  if (m) {
+    // Use it now, even if the browser refuses to store it
+    KEY = m[1];
+    // Keep it for a reload of this tab
+    try { sessionStorage.setItem("kslotfit.key", KEY); } catch (e) { }
+    // Remove it from the address bar and from the history entry (window.history: this page has a variable called history of its own further down)
+    try { window.history.replaceState(null, "", location.pathname + location.search); } catch (e) { }
+  } else {
+    // A reload of the same tab: the key kept earlier
+    try { KEY = sessionStorage.getItem("kslotfit.key") || ""; } catch (e) { KEY = ""; }
+  }
+} catch (e) { KEY = ""; }
+// Tell the person what to do when the window has no key or the key is not accepted (a bookmark of the plain address, an old tab after a restart)
+function showNoKey(refused) {
+  // Say which of the two cases it is
+  $("nokeywhy").textContent = refused ? "This window did not accept the key of this tab. KslotFit was probably restarted." : "This address has no launch key.";
+  // Show the notice
+  $("nokey").hidden = false;
+}
+// Ask KslotFit a question (GET) or send a change (POST); every call carries the launch key
 async function api(path, body) {
-  // Build the request: a body means a change
-  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-KslotFit-Token": TOKEN }, body: JSON.stringify(body) };
+  // The key goes in a header; a body means a change
+  const opt = { headers: { "X-KslotFit-Token": KEY } };
+  // A change is a POST with a JSON body
+  if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   // Send it and wait for the answer
   const r = await fetch(path, opt);
+  // A refused key: tell the person once, then go on as before
+  if (r.status === 403 && KEY) showNoKey(true);
   // Return the answer as data
   return r.json();
 }
@@ -1453,6 +1483,13 @@ $("quitbtn").onclick = () => openStopDialog("close");
 $("helpbtn").onclick = () => window.open("/help", "_blank", "noopener");
 $("aboutbtn").onclick = () => $("aboutdlg").showModal();
 $("aboutclose").onclick = () => $("aboutdlg").close();
-refresh().then(() => setInterval(refresh, 1000 * Math.max(2, (last && last.config.refreshSeconds) || 5)));
-// Second-by-second shares of GPU time per workload
-setInterval(pollShares, 1000);
+// Without a key nothing is asked: the notice tells the person how to open the window
+if (!KEY) {
+  // Show the notice
+  showNoKey(false);
+} else {
+  // Start the refresh loop
+  refresh().then(() => setInterval(refresh, 1000 * Math.max(2, (last && last.config.refreshSeconds) || 5)));
+  // Second-by-second shares of GPU time per workload
+  setInterval(pollShares, 1000);
+}

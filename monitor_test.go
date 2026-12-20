@@ -42,7 +42,7 @@ func TestMonitorModeWithoutKubernetes(t *testing.T) {
 	// Kubernetes cannot be reached
 	breakCommands(t, f, "kubectl")
 	// Ask for the state
-	code, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	code, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// The answer must say monitor mode and carry the reason
 	if code != 200 || out["monitor"] != true || !strings.Contains(out["error"].(string), "Kubernetes is not reachable") {
 		// Report the wrong answer
@@ -79,7 +79,7 @@ func TestNoMonitorModeWhenKubernetesWorks(t *testing.T) {
 	// A window with a pretend cluster that works
 	_, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
 	// Ask for the state
-	_, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	_, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// No monitor mode and no error
 	if out["monitor"] != false || out["error"] != "" {
 		// Report the wrong answer
@@ -96,7 +96,7 @@ func TestMonitorNeedsTheGpu(t *testing.T) {
 	// Both tools fail
 	breakCommands(t, f, "kubectl", "nvidia-smi")
 	// Ask for the state
-	_, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	_, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// No monitor mode, but the error is there
 	if out["monitor"] != false || !strings.Contains(out["error"].(string), "Kubernetes is not reachable") {
 		// Report the wrong answer
@@ -111,7 +111,7 @@ func TestKubernetesErrorOtherThanUnreachableIsNotMonitor(t *testing.T) {
 	// Build the window
 	_, h := newTestServer(t, f)
 	// Ask for the state
-	_, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "", "")
+	_, out := call(h, "GET", "/api/state", "127.0.0.1:8762", "secret", "")
 	// An error, but not monitor mode: Kubernetes answered
 	if out["monitor"] != false || out["error"] == "" {
 		// Report the wrong answer
