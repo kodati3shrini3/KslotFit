@@ -20,6 +20,14 @@ html.large { font-size:18.6px; }
 .seg button:focus-visible { outline:2px solid var(--ctl); outline-offset:-4px; }
 /* The sun and the moon: simple line drawings that take the colour of the text */
 .seg svg { width:1.05rem; height:1.05rem; display:block; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+/* The language switch: one flag per button; the chosen language sits on a filled navy tile and is shown at full strength, the others a little softer */
+.seg.flags button { min-width:0; padding:0 8px; opacity:0.8; }
+/* The chosen flag, and any flag under the pointer or the keyboard focus, at full strength */
+.seg.flags button.on, .seg.flags button:hover, .seg.flags button:focus-visible { opacity:1; }
+/* A flag is a small picture with a clear border in the control colour (navy in the light theme, light blue in the dark theme), so that it stands out on any background; it takes no line colour from the sun and moon rule above */
+.seg svg.flag { width:1.6rem; height:1.07rem; stroke:none; border-radius:3px; box-shadow:0 0 0 1.5px var(--ctl); }
+/* On the chosen flag the border is white, so it stays visible on the filled navy tile */
+.seg.flags button.on svg.flag { box-shadow:0 0 0 1.5px #fff; }
 /* The collapsible calculation section: its title line looks like the other headings */
 details > summary { font-size:1rem; font-weight:700; margin:18px 0 8px; cursor:pointer; }
 #calcbox > summary { padding:7px 12px; background:var(--band); border-left:2px solid var(--ctl); border-radius:4px; }

@@ -13,7 +13,7 @@ func TestWindowServesPageFiles(t *testing.T) {
 	// A window on a pretend cluster
 	_, h := newTestServer(t, &fakeCluster{})
 	// The listed files and their types
-	for name, kind := range map[string]string{"app.js": "text/javascript", "app.css": "text/css", "theme.js": "text/javascript"} {
+	for name, kind := range map[string]string{"app.js": "text/javascript", "app.css": "text/css", "theme.js": "text/javascript", "i18n.js": "text/javascript"} {
 		// Ask for the file
 		w := get(h, "/ui/"+name, "127.0.0.1:8762")
 		// It must be there, with its type, and not be guessed as another type
@@ -34,10 +34,10 @@ func TestWindowServesPageFiles(t *testing.T) {
 	}
 }
 
-// TestPageUsesItsFiles proves the page asks for its three files and keeps no code or style of its own inside
+// TestPageUsesItsFiles proves the page asks for its files and keeps no code or style of its own inside
 func TestPageUsesItsFiles(t *testing.T) {
 	// The page must name all three files
-	for _, want := range []string{`src="/ui/theme.js"`, `href="/ui/app.css"`, `src="/ui/app.js"`} {
+	for _, want := range []string{`src="/ui/theme.js"`, `href="/ui/app.css"`, `src="/ui/i18n.js"`, `src="/ui/lang/list.js"`, `src="/ui/app.js"`} {
 		// Look for it in the page
 		if !strings.Contains(indexHTML, want) {
 			t.Errorf("the page lacks %s", want)

@@ -48,6 +48,16 @@ var appCSS string
 //go:embed ui/theme.js
 var themeJS string
 
+// i18nJS is the language engine of the page (the switch, the saved choice, the text lookup); it holds no language text
+//
+//go:embed ui/i18n.js
+var i18nJS string
+
+// langFS holds the language files, one per language (ui/lang/xx.js); adding or removing a file never changes another one
+//
+//go:embed ui/lang
+var langFS embed.FS
+
 // helpHTML is the Help page (swimlane diagrams of every task), stored inside the program
 //
 //go:embed help.html
@@ -233,11 +243,12 @@ type uiFile struct {
 
 // uiFiles are the only files served under /ui/ (a fixed list, so no other path can be asked for)
 func uiFiles() map[string]uiFile {
-	// The three files of the page
+	// The files of the page
 	return map[string]uiFile{
 		"app.js":   {appJS, "text/javascript; charset=utf-8"},
 		"app.css":  {appCSS, "text/css; charset=utf-8"},
 		"theme.js": {themeJS, "text/javascript; charset=utf-8"},
+		"i18n.js":  {i18nJS, "text/javascript; charset=utf-8"},
 	}
 }
 
@@ -245,6 +256,13 @@ func uiFiles() map[string]uiFile {
 func (s *server) handleUI(w http.ResponseWriter, r *http.Request) {
 	// The file name is what follows /ui/
 	name := strings.TrimPrefix(r.URL.Path, "/ui/")
+	// The language files are the one place with a slash: /ui/lang/list.js and /ui/lang/xx.js
+	if strings.HasPrefix(name, "lang/") {
+		// Serve (or refuse) it
+		s.handleLang(w, r, strings.TrimPrefix(name, "lang/"))
+		// Stop here
+		return
+	}
 	// Only the listed names exist (this also refuses any path with a slash or dots)
 	f, ok := uiFiles()[name]
 	// Everything else does not exist
@@ -263,8 +281,14 @@ func (s *server) handleUI(w http.ResponseWriter, r *http.Request) {
 		// Stop here
 		return
 	}
+	// Send it with its type
+	writeUIText(w, f.kind, body)
+}
+
+// writeUIText sends one page file with the headers every page file gets
+func writeUIText(w http.ResponseWriter, kind, body string) {
 	// Say what kind of file it is
-	w.Header().Set("Content-Type", f.kind)
+	w.Header().Set("Content-Type", kind)
 	// The browser must not guess another type
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Always ask again, so a changed file shows at once
