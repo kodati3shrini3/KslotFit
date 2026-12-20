@@ -17,6 +17,7 @@ import (
 	"regexp"        // regexp finds the replicas line and the pod id
 	"strconv"       // strconv turns text into numbers
 	"strings"       // strings splits text into lines and fields
+	"sync/atomic"   // atomic counts the started programs from several requests at once
 	"time"          // time measures the timeout
 )
 
@@ -94,8 +95,13 @@ func run(cfg Config, program string, args ...string) ([]byte, error) {
 	return runCmd(cfg.CommandTimeoutSeconds, program, args...)
 }
 
+// programsStarted counts every program this window really started (kubectl, nvidia-smi and so on), so the saving of a speed change can be measured
+var programsStarted atomic.Int64
+
 // execRun calls one program with a timeout in seconds and returns what it printed
 func execRun(timeoutSeconds int, program string, args ...string) ([]byte, error) {
+	// Count this start before it happens
+	programsStarted.Add(1)
 	// Create a timer that stops the program after the timeout
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSeconds)*time.Second)
 	// Release the timer when this function ends

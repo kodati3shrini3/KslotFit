@@ -253,6 +253,8 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   // Show the matching section
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
+  // The change history is only read while the Performance tab is in view, so read it as soon as the tab comes back
+  if (b.dataset.tab === "perf" && KEY) loadLog();
 });
 
 // Compute readings of each GPU over time (kept only while the page is open)
@@ -1191,7 +1193,7 @@ function drawSource(a) {
     text = failed ? "No read-only KslotFit account was found (looked for: " + src.kubeconfig + "), so Kubernetes was not read (" + why + "). Only GPU figures from the GPU driver are shown. What to do: ask the administrator to set up the read-only account (Help, topic 13)." : "No read-only KslotFit account file was found (looked for: " + src.kubeconfig + "), so the cluster facts were read with this user's own kubectl login. " + gpu + " You cannot change anything.";
     warn = true;
   }
-  $("srclead").textContent = lead; $("srctext").textContent = text; $("srctime").textContent = src.readAt ? "read at " + src.readAt : "";
+  $("srclead").textContent = lead; $("srctext").textContent = text; $("srctime").textContent = (src.readAt ? "read at " + src.readAt : "") + (typeof last.programsStarted === "number" ? " · programs started so far: " + last.programsStarted : "");
   box.classList.toggle("warn", warn);
 }
 
@@ -1348,7 +1350,29 @@ $("dorb").onclick = () => { $("rbconfirm").hidden = false; $("rbword").value = "
 $("rbcancel").onclick = () => { $("rbconfirm").hidden = true; $("rbword").value = ""; $("rbword").dispatchEvent(new Event("input")); checkWords(); };
 
 // Read the picture and the log and draw them
+// True while a refresh is running, so that two refreshes never overlap
+let refreshing = false;
+// True when a refresh was asked for during a running one (for example after a change): run once more at the end
+let refreshAgain = false;
+// Ask for the current picture; never two at the same time, and a request made in between is run right after
 async function refresh() {
+  // A refresh is running: remember the wish and stop
+  if (refreshing) { refreshAgain = true; return; }
+  // Mark the refresh as running
+  refreshing = true;
+  // Always clear the mark at the end, whatever happens
+  try {
+    // Draw once, and once more for each wish made meanwhile (at most one extra)
+    do { refreshAgain = false; await refreshOnce(); } while (refreshAgain);
+  } finally { refreshing = false; }
+}
+// Read the change history into the page
+async function loadLog() {
+  // Ask for the log; an unreadable log leaves the old text
+  try { $("log").textContent = (await api("/api/log")).log; } catch (e) { }
+}
+// One refresh: read the state and draw it
+async function refreshOnce() {
   // Closed from the page: nothing more to draw
   if (closedByUser) return;
   // Ask for the current picture
@@ -1357,10 +1381,26 @@ async function refresh() {
   drawPerf(last); drawState(last); drawModels(last); drawAlarm(last); if (planGridRedraw) planGridRedraw(last);
   // Build the settings form the first time
   if (!formBuilt) buildForm(last);
-  // Read and show the change history
-  try { $("log").textContent = (await api("/api/log")).log; } catch (e) { }
+  // Read and show the change history, only while the Performance tab is in view
+  { const on = document.querySelector("nav button.on"); if (!document.hidden && on && on.dataset.tab === "perf") await loadLog(); }
   // Offer the install dialog once when KslotFit is not installed yet
   if (!last.installed && !dialogOffered) { dialogOffered = true; openDialog(); }
+}
+
+// The timer of the next refresh
+let refreshTimer = null;
+// Seconds between refreshes while the tab is hidden (slow, but the memory alarm still works)
+const HIDDEN_REFRESH_SECONDS = 30;
+// Plan the next refresh: the rhythm from the settings while the tab is in view, the slow one while it is hidden
+function planRefresh() {
+  // Only one timer at a time
+  clearTimeout(refreshTimer);
+  // Closed from the page: nothing more to plan
+  if (closedByUser) return;
+  // The rhythm from the settings, at least 2 seconds
+  const normal = Math.max(2, (last && last.config && last.config.refreshSeconds) || 5);
+  // Plan one refresh, and plan the next one when it ends
+  refreshTimer = setTimeout(async () => { await refresh(); planRefresh(); }, 1000 * (document.hidden ? HIDDEN_REFRESH_SECONDS : normal));
 }
 
 // The values on file, to find what the user changed
@@ -1490,8 +1530,10 @@ if (!KEY) {
   // Show the notice
   showNoKey(false);
 } else {
-  // Start the refresh loop
-  refresh().then(() => setInterval(refresh, 1000 * Math.max(2, (last && last.config.refreshSeconds) || 5)));
+  // Start the refresh loop: the next refresh is planned after the last one ends, never while one is running
+  refresh().then(planRefresh);
+  // When the tab comes back into view read at once; when it is hidden fall back to the slow rhythm
+  document.addEventListener("visibilitychange", () => { if (document.hidden) planRefresh(); else refresh().then(planRefresh); });
   // Second-by-second shares of GPU time per workload
   setInterval(pollShares, 1000);
 }

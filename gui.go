@@ -100,27 +100,28 @@ func permissionsFor(root bool) Permissions {
 
 // stateAnswer is what the page receives when it asks for the current picture
 type stateAnswer struct {
-	Version    string       `json:"version"`     // kslotfit version
-	APIVersion int          `json:"apiVersion"`  // version of the contract between the page and the program
-	Root       bool         `json:"root"`        // true when the window runs as administrator (shown as the role)
-	Perms      Permissions  `json:"permissions"` // what the person may do; the page draws its buttons from this
-	Installed  bool         `json:"installed"`   // true when the settings file exists
-	ConfigPath string       `json:"configPath"`  // where the settings file is
-	Config     Config       `json:"config"`      // current settings
-	Error      string       `json:"error"`       // filled when the state could not be read
-	State      State        `json:"state"`       // live state
-	Budget     BudgetResult `json:"budget"`      // result of the budget
-	Warnings   []string     `json:"warnings"`    // warnings from the live state
-	Backup     string       `json:"backup"`      // file name of the newest ConfigMap backup, empty when there is none
-	Load       Load         `json:"load"`        // what a change could interrupt right now
-	BackupInfo BackupInfo   `json:"backupInfo"`  // where the backups are, how many, and whether the next one fits
-	Proof      ProofInfo    `json:"proof"`       // whether rollback is proven on this machine
-	Monitor    bool         `json:"monitor"`     // true when Kubernetes is not reachable and only the GPU side is shown
-	Models     []Model      `json:"models"`      // installed vLLM models with state and memory need
-	ModelsErr  string       `json:"modelsErr"`   // filled when the models could not be listed
-	Job        *JobView     `json:"job"`         // the newest load or unload job, nil before the first
-	Alarm      Alarm        `json:"alarm"`       // the memory alarm: active while a model loads or unloads and little memory is free
-	Source     DataSource   `json:"source"`      // which login the cluster facts are read with (shown to every user as a banner)
+	Version    string       `json:"version"`         // kslotfit version
+	APIVersion int          `json:"apiVersion"`      // version of the contract between the page and the program
+	Root       bool         `json:"root"`            // true when the window runs as administrator (shown as the role)
+	Perms      Permissions  `json:"permissions"`     // what the person may do; the page draws its buttons from this
+	Programs   int64        `json:"programsStarted"` // how many programs this window has started so far (shown to measure the load of the refresh)
+	Installed  bool         `json:"installed"`       // true when the settings file exists
+	ConfigPath string       `json:"configPath"`      // where the settings file is
+	Config     Config       `json:"config"`          // current settings
+	Error      string       `json:"error"`           // filled when the state could not be read
+	State      State        `json:"state"`           // live state
+	Budget     BudgetResult `json:"budget"`          // result of the budget
+	Warnings   []string     `json:"warnings"`        // warnings from the live state
+	Backup     string       `json:"backup"`          // file name of the newest ConfigMap backup, empty when there is none
+	Load       Load         `json:"load"`            // what a change could interrupt right now
+	BackupInfo BackupInfo   `json:"backupInfo"`      // where the backups are, how many, and whether the next one fits
+	Proof      ProofInfo    `json:"proof"`           // whether rollback is proven on this machine
+	Monitor    bool         `json:"monitor"`         // true when Kubernetes is not reachable and only the GPU side is shown
+	Models     []Model      `json:"models"`          // installed vLLM models with state and memory need
+	ModelsErr  string       `json:"modelsErr"`       // filled when the models could not be listed
+	Job        *JobView     `json:"job"`             // the newest load or unload job, nil before the first
+	Alarm      Alarm        `json:"alarm"`           // the memory alarm: active while a model loads or unloads and little memory is free
+	Source     DataSource   `json:"source"`          // which login the cluster facts are read with (shown to every user as a banner)
 }
 
 // newToken creates a random secret for this run of the window
@@ -339,7 +340,7 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	// Release the lock at once so that reading never waits for a change
 	s.mu.Unlock()
 	// Fill the fixed part of the answer
-	a := stateAnswer{Version: version, APIVersion: apiVersion, Root: isRoot(), Perms: permissionsFor(isRoot()), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}, Source: describeSource(cfg)}
+	a := stateAnswer{Version: version, APIVersion: apiVersion, Root: isRoot(), Perms: permissionsFor(isRoot()), Programs: programsStarted.Load(), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}, Source: describeSource(cfg)}
 	// Find the newest backup (only root can list the root-only folder); its name tells the page that a rollback is possible
 	if files, _ := filepath.Glob(filepath.Join(cfg.BackupDir, cfg.ConfigMapName+"-*.json")); len(files) > 0 {
 		// Sort the names so that the newest is last

@@ -170,6 +170,7 @@ func (p *pmonSampler) loop(cfg Config) {
 		// Give each call at most 10 seconds
 		cctx, ccancel := context.WithTimeout(ctx, 10*time.Second)
 		// Two samples one second apart: the first sample has no share yet, the second does
+		programsStarted.Add(1) // this program start counts too
 		out, err := exec.CommandContext(cctx, cfg.NvidiaSmiPath, "pmon", "-c", "2", "-d", "1", "-s", "u").Output()
 		// Release the call timer
 		ccancel()
