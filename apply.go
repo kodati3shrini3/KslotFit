@@ -55,7 +55,7 @@ func newLogger(cfg Config, screen io.Writer) (*Logger, error) {
 		return nil, fmt.Errorf("cannot create log folder: %w", err)
 	}
 	// Open the log file for adding lines at the end
-	f, err := os.OpenFile(cfg.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	f, err := os.OpenFile(cfg.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW, 0o640)
 	// Without a log file apply mode must not run (requirement F8)
 	if err != nil {
 		// Return the problem

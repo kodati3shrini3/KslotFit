@@ -1273,10 +1273,26 @@ func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 	path := cfg.LogFile
 	// Release the lock
 	s.mu.Unlock()
-	// Read the log file
-	data, err := os.ReadFile(path)
+	// Open the log file without following a symbolic link
+	f, err := openReadNoFollow(path)
+	// Read only the end of it (a big log is never read whole)
+	var data []byte
+	// Only when it opened
+	if err == nil {
+		// Read the end
+		data, err = readTail(f, logTailBytes)
+		// Close it
+		f.Close()
+	}
 	// Explain a log that cannot be read
 	if err != nil {
+		// A link in place of the log file is refused, and the text says so
+		if isLinkError(err) {
+			// Say what happened
+			writeJSON(w, http.StatusOK, map[string]string{"log": "The log path is a symbolic link, which KslotFit does not follow: " + path})
+			// Stop here
+			return
+		}
 		// A missing file means no change was made yet
 		if errors.Is(err, os.ErrNotExist) {
 			// Say so

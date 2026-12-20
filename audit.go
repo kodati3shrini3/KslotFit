@@ -9,6 +9,7 @@ import (
 	"reflect"       // reflect compares two setting values
 	"sort"          // sort puts the changed settings in a fixed order
 	"strings"       // strings joins the parts
+	"syscall"       // syscall names the flag that refuses a symbolic link
 	"time"          // time stamps every line
 )
 
@@ -36,7 +37,7 @@ func auditf(cfg Config, format string, args ...any) error {
 		return fmt.Errorf("cannot create log folder: %w", err)
 	}
 	// Open the log file for adding lines at the end
-	f, err := os.OpenFile(cfg.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	f, err := os.OpenFile(cfg.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW, 0o640)
 	// Without it nothing can be recorded
 	if err != nil {
 		// Report the problem

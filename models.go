@@ -342,9 +342,14 @@ func lockText(path string) string {
 // takeVllmLock takes the shared lock without waiting; busy is the description of the holder when it is taken
 func takeVllmLock(path, action string) (*vllmLock, string, error) {
 	// Open for appending, like exec 9>>$LOCK in the scripts (appending does not wipe the holder's text)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o666)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND|syscall.O_NOFOLLOW, 0o666)
 	// A file that cannot be opened is an error
 	if err != nil {
+		// A symbolic link in place of the lock file is refused: root would change the rights of whatever it points to
+		if isLinkError(err) {
+			// Say what to do
+			return nil, "", fmt.Errorf("the lock file %s is a symbolic link, which KslotFit does not follow: remove the link and try again", path)
+		}
 		// Report it
 		return nil, "", err
 	}
