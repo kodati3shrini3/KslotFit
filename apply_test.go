@@ -184,11 +184,15 @@ func TestApplySuccess(t *testing.T) {
 		// Report the wrong outcome
 		t.Fatalf("code %d, fake %+v\n%s", code, f, buf.String())
 	}
-	// The lock file must be gone again
-	if _, err := os.Stat(filepath.Join(cfg.BackupDir, "kslotfit.lock")); err == nil {
-		// Report the left-over lock
-		t.Fatal("lock file was not removed")
+	// The lock must be free again (the lock file itself stays, only the kernel lock is released)
+	release, lerr := lock(cfg)
+	// A lock that is still held would be a failure
+	if lerr != nil {
+		// Report the held lock
+		t.Fatalf("the lock was not released after the change: %v", lerr)
 	}
+	// Release it again
+	release()
 }
 
 // TestApplyRollsBackWhenNodeIgnoresChange checks automatic rollback after a failed node check
@@ -324,7 +328,7 @@ func TestLabelLagIsNotAFailure(t *testing.T) {
 	}
 }
 
-// TestStaleLock proves that a lock left by a killed kslotfit is taken over, and a live one is respected
+// TestStaleLock proves that a lock file left behind never blocks, and that a real holder is respected
 func TestStaleLock(t *testing.T) {
 	// Test settings with their own backup folder
 	cfg := setup(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
@@ -341,12 +345,23 @@ func TestStaleLock(t *testing.T) {
 	}
 	// Release it again
 	release()
-	// A lock of a live process (this test) must be respected
+	// A leftover file naming a live process (a recycled number) does not block, because nobody holds the kernel lock
 	os.WriteFile(path, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o600)
-	// Taking the lock must be refused
-	if _, err := lock(cfg); err == nil {
-		t.Fatal("a lock of a live process was taken over")
+	// Taking the lock must work
+	held, herr := lock(cfg)
+	// Report a refusal
+	if herr != nil {
+		t.Fatalf("a leftover file blocked the lock: %v", herr)
 	}
+	// While it is held, a second taker must be refused
+	if again, err := lock(cfg); err == nil {
+		// Release the unexpected lock
+		again()
+		// Report the failure
+		t.Fatal("a held lock was taken over")
+	}
+	// Release the holder
+	held()
 	// An empty lock file of an older kslotfit, older than a minute, is stale
 	os.WriteFile(path, nil, 0o600)
 	// Make the file two minutes old
