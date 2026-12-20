@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# pre-commit: scans the staged changes before the commit is created; a finding stops the commit
+exec "$(git rev-parse --show-toplevel)/.githooks/check-public-safety.sh" --staged

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# pre-push: scans every commit that is about to leave this machine; a finding stops the push
+# git feeds one line per branch on stdin: local_ref local_sha remote_ref remote_sha
+ROOT="$(git rev-parse --show-toplevel)"                                 # repo root
+status=0                                                                # 0 = clean so far
+while read -r local_ref local_sha remote_ref remote_sha; do             # one branch per line
+  if [[ "$local_sha" =~ ^0+$ ]]; then continue; fi                      # deleting a remote branch: nothing to scan
+  if [[ "$remote_sha" =~ ^0+$ ]]; then                                  # branch is new on the remote
+    "$ROOT/.githooks/check-public-safety.sh" --range "$local_sha" --not --remotes || status=1   # check every commit not yet on any remote
+  else                                                                  # branch exists on the remote
+    "$ROOT/.githooks/check-public-safety.sh" --range "$remote_sha..$local_sha" || status=1      # check only the new commits
+  fi                                                                    # end of the branch check
+done                                                                    # end of the branch loop
+exit $status                                                            # 1 stops the push
