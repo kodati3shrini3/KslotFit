@@ -1,0 +1,23 @@
+{
+  "apiVersion": 1,
+  "about": "The contract between the KslotFit page (ui/app.js) and the program. The page may call only the addresses listed here and rely only on the fields listed here. The program may change anything else. A test (contract_test.go) fails when the two disagree.",
+  "key": "Every address under /api/ needs the header X-KslotFit-Token with the launch key of the window. A change is a POST with a JSON body; a read is a GET.",
+  "routes": [
+    {"path": "/api/state", "method": "GET", "changes": false, "answer": ["version", "apiVersion", "root", "permissions", "installed", "configPath", "config", "error", "state", "budget", "warnings", "backup", "load", "backupInfo", "proof", "monitor", "models", "modelsErr", "job", "alarm", "source"]},
+    {"path": "/api/compute", "method": "GET", "changes": false},
+    {"path": "/api/plan", "method": "GET", "changes": false},
+    {"path": "/api/install-info", "method": "GET", "changes": false},
+    {"path": "/api/log", "method": "GET", "changes": false},
+    {"path": "/api/model-check", "method": "GET", "changes": false},
+    {"path": "/api/install", "method": "POST", "changes": true},
+    {"path": "/api/settings", "method": "POST", "changes": true},
+    {"path": "/api/apply", "method": "POST", "changes": true},
+    {"path": "/api/rollback", "method": "POST", "changes": true},
+    {"path": "/api/model-load", "method": "POST", "changes": true},
+    {"path": "/api/model-unload", "method": "POST", "changes": true},
+    {"path": "/api/model-force", "method": "POST", "changes": true},
+    {"path": "/api/model-stop", "method": "POST", "changes": true},
+    {"path": "/api/quit", "method": "POST", "changes": true}
+  ],
+  "permissions": ["install", "saveSettings", "apply", "loadModels"]
+}

@@ -575,7 +575,9 @@ function drawPlanNotes(a) {
   });
 }
 // True when the buttons may work: administrator, installed, Kubernetes reachable and no job running
-function modelsOpen(a) { return !!(a && a.root && a.installed && !a.error && !(a.job && a.job.state === "running")); }
+function modelsOpen(a) { return !!(a && allowed(a, "loadModels") && a.installed && !a.error && !(a.job && a.job.state === "running")); }
+// True when the server says the person at this window may do something (install, saveSettings, apply, loadModels); the server still checks every change itself
+function allowed(a, what) { return !!(a && a.permissions && a.permissions[what]); }
 // One small button that opens the dialog
 // The small sign next to a model's button: a turning circle while it loads or unloads, a green tick when it is ready
 function stateMark(a, m) {
@@ -1210,7 +1212,7 @@ function drawState(a) {
   // The role tag under the tag line: who is looking, and whether changes are possible (the words are shown in capitals by the style)
   const rc = $("rolechip"); rc.textContent = a.root ? "Administrator" : "Normal user \u00b7 view only"; rc.title = a.root ? "You are the administrator: you can install, save settings, apply, load and unload." : "You are a normal user: you can look at everything but cannot change anything. To change, open KslotFit again and choose administrator.";
   // The button that copies sizes into Settings is for the administrator only (a normal user cannot save them)
-  $("fillplan").disabled = !a.root; $("fillplan").title = a.root ? "" : "View only: administrator needed";
+  $("fillplan").disabled = !allowed(a, "saveSettings"); $("fillplan").title = a.root ? "" : "View only: administrator needed";
   // Tell every user where the facts come from (the banner cannot be closed)
   drawSource(a);
   // What "installed" means: the settings file made by the install step exists; the About page says so in words
@@ -1220,7 +1222,7 @@ function drawState(a) {
   // Explain the settings tab
   $("setnote").textContent = "Settings file: " + a.configPath + (a.root ? "" : ". Saving needs the administrator mode: open the KslotFit icon again and choose administrator.");
   // Saving needs root
-  $("save").disabled = !a.root;
+  $("save").disabled = !allowed(a, "saveSettings");
   // Explain the apply tab
   // Without root or install a short text; otherwise the three boxes
   const an = $("applynote"); if (a.monitor) { an.className = "msg info"; an.textContent = "Monitor only: Kubernetes is not reachable, so nothing can be applied or undone here."; } else if (!a.root || !a.installed) { an.className = "msg info"; an.textContent = !a.root ? "View only: open the KslotFit icon again and choose administrator to apply a change." : "Install KslotFit first (button 'Show install dialog' at the top)."; } else { an.className = ""; an.replaceChildren(slotBoxes(a)); }
@@ -1284,7 +1286,7 @@ function drawState(a) {
 // Decide which buttons work: Apply needs a real change, Rollback needs a backup, the confirm buttons need the typed word
 function checkWords() {
   // Changes need root and an installation
-  const can = last && last.root && last.installed && !last.error;
+  const can = last && allowed(last, "apply") && last.installed && !last.error;
   // Step 2 gate: the load must be cut, or the loss accepted on purpose
   const load = last && last.load ? last.load : { busy: false }, loadOK = !load.busy || $("acceptload").checked;
   // The badge behind the step 2 title
@@ -1335,7 +1337,7 @@ function wordHint(id, word) {
 wordHint("applyword", "apply"); wordHint("rbword", "rollback"); wordHint("instword", "install"); wordHint("chgword", "change");
 // Check while the user types or changes the wanted slots
 // Redraw the three boxes when the number or the rehearsal choice changes
-function redrawBoxes() { if (last && !last.error && last.root && last.installed) { const an = $("applynote"); an.className = ""; an.replaceChildren(slotBoxes(last)); } }
+function redrawBoxes() { if (last && !last.error && allowed(last, "apply") && last.installed) { const an = $("applynote"); an.className = ""; an.replaceChildren(slotBoxes(last)); } }
 $("want").addEventListener("input", redrawBoxes); $("rehearse").addEventListener("change", redrawBoxes);
 $("applyword").oninput = checkWords; $("rbword").oninput = checkWords; $("want").oninput = checkWords; $("acceptload").onchange = checkWords;
 // Apply (first click) shows the confirm box; Cancel hides it again

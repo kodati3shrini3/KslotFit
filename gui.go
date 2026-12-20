@@ -80,27 +80,46 @@ type server struct {
 	quit       func()     // ends the window program (set when the window runs; nil in tests); used by Stop vLLM when the user asks to close the window afterwards
 }
 
+// apiVersion is the version of the contract between the page and the program (see api-contract.json); it changes only when the contract breaks
+const apiVersion = 1
+
+// Permissions tells the page what the person at this window may do; the page only draws its buttons from it (the program still checks every change itself)
+type Permissions struct {
+	Install      bool `json:"install"`      // may install KslotFit
+	SaveSettings bool `json:"saveSettings"` // may save settings
+	Apply        bool `json:"apply"`        // may apply and undo a slot change
+	LoadModels   bool `json:"loadModels"`   // may load, unload, force-load and stop models
+}
+
+// permissionsFor gives the permissions of the person at this window; today only the administrator may change things
+func permissionsFor(root bool) Permissions {
+	// One rule in one place: when the rules change, only this function changes
+	return Permissions{Install: root, SaveSettings: root, Apply: root, LoadModels: root}
+}
+
 // stateAnswer is what the page receives when it asks for the current picture
 type stateAnswer struct {
-	Version    string       `json:"version"`    // kslotfit version
-	Root       bool         `json:"root"`       // true when changes are possible
-	Installed  bool         `json:"installed"`  // true when the settings file exists
-	ConfigPath string       `json:"configPath"` // where the settings file is
-	Config     Config       `json:"config"`     // current settings
-	Error      string       `json:"error"`      // filled when the state could not be read
-	State      State        `json:"state"`      // live state
-	Budget     BudgetResult `json:"budget"`     // result of the budget
-	Warnings   []string     `json:"warnings"`   // warnings from the live state
-	Backup     string       `json:"backup"`     // file name of the newest ConfigMap backup, empty when there is none
-	Load       Load         `json:"load"`       // what a change could interrupt right now
-	BackupInfo BackupInfo   `json:"backupInfo"` // where the backups are, how many, and whether the next one fits
-	Proof      ProofInfo    `json:"proof"`      // whether rollback is proven on this machine
-	Monitor    bool         `json:"monitor"`    // true when Kubernetes is not reachable and only the GPU side is shown
-	Models     []Model      `json:"models"`     // installed vLLM models with state and memory need
-	ModelsErr  string       `json:"modelsErr"`  // filled when the models could not be listed
-	Job        *JobView     `json:"job"`        // the newest load or unload job, nil before the first
-	Alarm      Alarm        `json:"alarm"`      // the memory alarm: active while a model loads or unloads and little memory is free
-	Source     DataSource   `json:"source"`     // which login the cluster facts are read with (shown to every user as a banner)
+	Version    string       `json:"version"`     // kslotfit version
+	APIVersion int          `json:"apiVersion"`  // version of the contract between the page and the program
+	Root       bool         `json:"root"`        // true when the window runs as administrator (shown as the role)
+	Perms      Permissions  `json:"permissions"` // what the person may do; the page draws its buttons from this
+	Installed  bool         `json:"installed"`   // true when the settings file exists
+	ConfigPath string       `json:"configPath"`  // where the settings file is
+	Config     Config       `json:"config"`      // current settings
+	Error      string       `json:"error"`       // filled when the state could not be read
+	State      State        `json:"state"`       // live state
+	Budget     BudgetResult `json:"budget"`      // result of the budget
+	Warnings   []string     `json:"warnings"`    // warnings from the live state
+	Backup     string       `json:"backup"`      // file name of the newest ConfigMap backup, empty when there is none
+	Load       Load         `json:"load"`        // what a change could interrupt right now
+	BackupInfo BackupInfo   `json:"backupInfo"`  // where the backups are, how many, and whether the next one fits
+	Proof      ProofInfo    `json:"proof"`       // whether rollback is proven on this machine
+	Monitor    bool         `json:"monitor"`     // true when Kubernetes is not reachable and only the GPU side is shown
+	Models     []Model      `json:"models"`      // installed vLLM models with state and memory need
+	ModelsErr  string       `json:"modelsErr"`   // filled when the models could not be listed
+	Job        *JobView     `json:"job"`         // the newest load or unload job, nil before the first
+	Alarm      Alarm        `json:"alarm"`       // the memory alarm: active while a model loads or unloads and little memory is free
+	Source     DataSource   `json:"source"`      // which login the cluster facts are read with (shown to every user as a banner)
 }
 
 // newToken creates a random secret for this run of the window
@@ -301,7 +320,7 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	// Release the lock at once so that reading never waits for a change
 	s.mu.Unlock()
 	// Fill the fixed part of the answer
-	a := stateAnswer{Version: version, Root: isRoot(), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}, Source: describeSource(cfg)}
+	a := stateAnswer{Version: version, APIVersion: apiVersion, Root: isRoot(), Perms: permissionsFor(isRoot()), Installed: s.installed(), ConfigPath: s.configPath, Config: cfg, Warnings: []string{}, Source: describeSource(cfg)}
 	// Find the newest backup (only root can list the root-only folder); its name tells the page that a rollback is possible
 	if files, _ := filepath.Glob(filepath.Join(cfg.BackupDir, cfg.ConfigMapName+"-*.json")); len(files) > 0 {
 		// Sort the names so that the newest is last
@@ -1383,6 +1402,35 @@ func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"log": strings.Join(lines, "\n")})
 }
 
+// apiRoute is one address of the interface between the page and the program
+type apiRoute struct {
+	path     string           // the address
+	changing bool             // true when it changes something (POST and the launch key); false when it only reads (GET and the launch key)
+	handler  http.HandlerFunc // what answers it
+}
+
+// apiRoutes is the one list of interface addresses; the contract file api-contract.json must say the same (a test compares them)
+func (s *server) apiRoutes() []apiRoute {
+	// Reads first, then changes
+	return []apiRoute{
+		{"/api/state", false, s.handleState},              // current picture
+		{"/api/compute", false, s.handleCompute},          // share of GPU time per workload
+		{"/api/plan", false, s.handlePlan},                // the plan for typed sizes
+		{"/api/install-info", false, s.handleInstallInfo}, // prerequisites and machine check
+		{"/api/log", false, s.handleLog},                  // change history
+		{"/api/model-check", false, s.handleModelCheck},   // checks before a load or unload
+		{"/api/install", true, s.handleInstall},           // install
+		{"/api/settings", true, s.handleSettings},         // save settings
+		{"/api/apply", true, s.handleApply},               // apply
+		{"/api/rollback", true, s.handleRollback},         // rollback
+		{"/api/model-load", true, s.handleModelLoad},      // load a model
+		{"/api/model-unload", true, s.handleModelUnload},  // unload a model
+		{"/api/model-force", true, s.handleModelForce},    // force load: the same rights as a load
+		{"/api/model-stop", true, s.handleModelStop},      // stop models
+		{"/api/quit", true, s.handleQuit},                 // close the window
+	}
+}
+
 // routes connects every address of the window with its handler
 func (s *server) routes() http.Handler {
 	// Create the address table
@@ -1391,37 +1439,15 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/", s.guard(false, s.handleIndex))
 	// The logos (fixed list of names)
 	mux.HandleFunc("/assets/", s.guard(false, s.handleAsset))
+	// The code and style of the page (fixed list of names)
 	mux.HandleFunc("/ui/", s.guard(false, s.handleUI))
 	// The Help page (read-only, same host check as every other address)
 	mux.HandleFunc("/help", s.guard(false, s.handleHelp))
-	// Read-only: current picture
-	mux.HandleFunc("/api/state", s.guard(false, s.handleState))
-	// Read-only: share of GPU time per workload
-	mux.HandleFunc("/api/compute", s.guard(false, s.handleCompute))
-	// The plan for typed sizes (read-only)
-	mux.HandleFunc("/api/plan", s.guard(false, s.handlePlan))
-	// Read-only: prerequisites and machine check
-	mux.HandleFunc("/api/install-info", s.guard(false, s.handleInstallInfo))
-	// Read-only: change history
-	mux.HandleFunc("/api/log", s.guard(false, s.handleLog))
-	// Changing: install
-	mux.HandleFunc("/api/install", s.guard(true, s.handleInstall))
-	// Changing: save settings
-	mux.HandleFunc("/api/settings", s.guard(true, s.handleSettings))
-	// Changing: apply
-	mux.HandleFunc("/api/apply", s.guard(true, s.handleApply))
-	// Changing: rollback
-	mux.HandleFunc("/api/rollback", s.guard(true, s.handleRollback))
-	// Checks before a load or unload (read only)
-	mux.HandleFunc("/api/model-check", s.guard(false, s.handleModelCheck))
-	// Load a model (changing)
-	mux.HandleFunc("/api/model-load", s.guard(true, s.handleModelLoad))
-	// Unload a model (changing)
-	mux.HandleFunc("/api/model-unload", s.guard(true, s.handleModelUnload))
-	// Force load: a change, so it needs the same token and administrator rights as a load
-	mux.HandleFunc("/api/model-force", s.guard(true, s.handleModelForce))
-	mux.HandleFunc("/api/model-stop", s.guard(true, s.handleModelStop))
-	mux.HandleFunc("/api/quit", s.guard(true, s.handleQuit))
+	// Every address of the interface, from the one list
+	for _, r := range s.apiRoutes() {
+		// Reads and changes get the same gate: host check, launch key and, for changes, POST
+		mux.HandleFunc(r.path, s.guard(r.changing, r.handler))
+	}
 	// Return the table
 	return mux
 }
