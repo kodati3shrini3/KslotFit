@@ -77,6 +77,7 @@ type server struct {
 	job        *Job       // the newest load or unload job (nil before the first); protected by mu
 	jobSeq     int        // running number of the last job; protected by mu
 	modelRun   sync.Mutex // held while a load or unload runs; Apply and Rollback wait for it, saving settings does not
+	uiDir      string     // folder to read the page files from (UI work only; empty: the page of the program)
 	quit       func()     // ends the window program (set when the window runs; nil in tests); used by Stop vLLM when the user asks to close the window afterwards
 }
 
@@ -252,6 +253,15 @@ func (s *server) handleUI(w http.ResponseWriter, r *http.Request) {
 		// Stop here
 		return
 	}
+	// The text: from the program, or from the UI folder when the window was started with --ui-dir
+	body, err := s.uiText(name, f.body)
+	// A problem with the UI folder is said plainly
+	if err != nil {
+		// Answer "server error" with the reason
+		http.Error(w, "UI folder problem: "+err.Error(), http.StatusInternalServerError)
+		// Stop here
+		return
+	}
 	// Say what kind of file it is
 	w.Header().Set("Content-Type", f.kind)
 	// The browser must not guess another type
@@ -259,7 +269,7 @@ func (s *server) handleUI(w http.ResponseWriter, r *http.Request) {
 	// Always ask again, so a changed file shows at once
 	w.Header().Set("Cache-Control", "no-cache")
 	// Send the file
-	fmt.Fprint(w, f.body)
+	fmt.Fprint(w, body)
 }
 
 // pageCSP is the content policy of the window page: scripts only from this window itself (no inline script), nothing from other sites
@@ -285,8 +295,17 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	// Allow only scripts that come from this window itself
 	w.Header().Set("Content-Security-Policy", pageCSP)
+	// The page: from the program, or from the UI folder when the window was started with --ui-dir
+	page, err := s.pageText()
+	// A problem with the UI folder is said plainly
+	if err != nil {
+		// Answer "server error" with the reason
+		http.Error(w, "UI folder problem: "+err.Error(), http.StatusInternalServerError)
+		// Stop here
+		return
+	}
 	// Send the page as it is
-	fmt.Fprint(w, indexHTML)
+	fmt.Fprint(w, page)
 }
 
 // handleHelp serves the Help page: fixed text and diagrams, no secret, nothing that changes the cluster
@@ -1453,7 +1472,26 @@ func (s *server) routes() http.Handler {
 }
 
 // runGUI starts the window and stays until the program is stopped with Ctrl+C
-func runGUI(cfg Config, configPath string) int {
+func runGUI(cfg Config, configPath, uiDir string) int {
+	// UI work: check the folder first and say clearly that the window is in development mode
+	if uiDir != "" {
+		// A relative folder becomes a full path
+		abs, err := filepath.Abs(uiDir)
+		// A folder that cannot be resolved is refused
+		if err == nil {
+			// Use the full path
+			uiDir = abs
+		}
+		// The folder and its files must pass the checks
+		if err := checkUIDir(uiDir); err != nil {
+			// Say why and stop; nothing is started
+			fmt.Println(symbolFail + " --ui-dir refused: " + err.Error())
+			// Report the refusal
+			return exitRefused
+		}
+		// Warn: the page comes from this folder, not from the program
+		fmt.Println(symbolWarn + " UI folder in use: " + uiDir + " (development mode; the page is read from this folder at every reload)")
+	}
 	// Check first that the port is free and suggest another one if not
 	if free, suggestion := portFree(cfg.ListenAddress); !free {
 		// Explain and stop without taking any port silently
@@ -1475,7 +1513,7 @@ func runGUI(cfg Config, configPath string) int {
 	// Remember the file so that every way out removes it
 	launchKeyPath = keyPath
 	// Prepare the server data
-	s := &server{cfg: cfg, configPath: configPath, token: token, quit: func() { fmt.Println("KslotFit window closed from the page"); exitWindow(exitOK) }}
+	s := &server{cfg: cfg, configPath: configPath, token: token, uiDir: uiDir, quit: func() { fmt.Println("KslotFit window closed from the page"); exitWindow(exitOK) }}
 	// Open the local port
 	ln, err := net.Listen("tcp", cfg.ListenAddress)
 	// A port that cannot be opened stops the window
