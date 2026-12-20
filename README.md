@@ -126,3 +126,5 @@ The code is licensed under the **Mozilla Public License 2.0**, see [`LICENSE`](L
 | Names and logos | **Not** covered by the code licence. See [`TRADEMARKS.md`](TRADEMARKS.md). |
 
 Copyright 2026 Shrinivas Kodati.
+
+Developed by Shrinivas Kodati + Claude.
