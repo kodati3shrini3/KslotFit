@@ -1,4 +1,4 @@
-// Language engine of the KslotFit window (branch L1): the language switch, the saved choice and the lookup of a text.
+// Language engine of the KslotFit window (branches L1 and L2): the language switch, the saved choice, the lookup of a text and the texts of the page shell.
 // Simple description: English is the base text of the page. Every other language is one file of its own in ui/lang/ (for example de.js).
 // A language file adds itself here; this file holds no German or French text, so adding or removing a language file never changes another language.
 (function () {
@@ -78,6 +78,16 @@
     return out;
   }
 
+  // Shows the fixed texts of the page shell in the current language: the English text written in the page is the key
+  function applyShell() {
+    // Text of an element: data-i18n holds the English text
+    document.querySelectorAll("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
+    // Tooltip of an element: data-i18n-title holds the English text
+    document.querySelectorAll("[data-i18n-title]").forEach(function (el) { el.title = t(el.getAttribute("data-i18n-title")); });
+    // Screen-reader label of an element: data-i18n-aria holds the English text
+    document.querySelectorAll("[data-i18n-aria]").forEach(function (el) { el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria"))); });
+  }
+
   // Draws one flag as a small picture built from the allowed shapes
   function drawFlag(flag) {
     // The picture and its board
@@ -112,6 +122,8 @@
       // Look and screen-reader state
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     });
+    // Show the fixed texts of the page in this language (English when a text has no translation)
+    applyShell();
     // A click on a button is remembered in this browser (a browser that forbids storage simply forgets)
     if (remember) { try { localStorage.setItem(STORE, use); } catch (e) { } }
     // Tell the page code, so it can show its texts again
