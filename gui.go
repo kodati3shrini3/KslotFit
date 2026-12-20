@@ -138,7 +138,7 @@ func (s *server) guard(changing bool, h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		// Changing addresses need the POST method and the secret of our own page
-		if changing && (r.Method != http.MethodPost || r.Header.Get("X-KslotFit-Token") != s.token) {
+		if changing && (r.Method != http.MethodPost || !tokenOK(r.Header.Get("X-KslotFit-Token"), s.token)) {
 			// Answer "forbidden"
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "request did not come from the KslotFit window"})
 			// Stop here
@@ -505,6 +505,13 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// Use the settings that were read
 	cfg = fc.Config
+	// The programs and places that root uses can only be changed in the settings file, never through the web page
+	if err := checkWebSettings(s.cfg, cfg); err != nil {
+		// Answer "bad request" and say what to do
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Not saved: " + err.Error()})
+		// Stop here
+		return
+	}
 	// A null list means no sizes typed
 	if cfg.PlannedGiB == nil {
 		// Keep the list empty, not null
@@ -1266,10 +1273,26 @@ func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 	path := cfg.LogFile
 	// Release the lock
 	s.mu.Unlock()
-	// Read the log file
-	data, err := os.ReadFile(path)
+	// Open the log file without following a symbolic link
+	f, err := openReadNoFollow(path)
+	// Read only the end of it (a big log is never read whole)
+	var data []byte
+	// Only when it opened
+	if err == nil {
+		// Read the end
+		data, err = readTail(f, logTailBytes)
+		// Close it
+		f.Close()
+	}
 	// Explain a log that cannot be read
 	if err != nil {
+		// A link in place of the log file is refused, and the text says so
+		if isLinkError(err) {
+			// Say what happened
+			writeJSON(w, http.StatusOK, map[string]string{"log": "The log path is a symbolic link, which KslotFit does not follow: " + path})
+			// Stop here
+			return
+		}
 		// A missing file means no change was made yet
 		if errors.Is(err, os.ErrNotExist) {
 			// Say so
@@ -1405,7 +1428,10 @@ func runGUI(cfg Config, configPath string) int {
 		}
 	}()
 	// Serve the page until the program is stopped
-	if err := http.Serve(ln, s.routes()); err != nil {
+	// The server refuses slow or stuck connections: a header must arrive in 10 seconds and an idle connection ends after 2 minutes (no write limit, because an apply can take minutes)
+	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	// Serve until the program is stopped
+	if err := srv.Serve(ln); err != nil {
 		// Show why the server ended
 		fmt.Println(symbolFail + " window stopped: " + err.Error())
 		// Report the error

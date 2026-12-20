@@ -126,13 +126,29 @@ func writeEmbedded(name, dest string, mode os.FileMode, repl map[string]string) 
 	}
 	// Write next to the target first so that a half-written file is never used
 	tmp := dest + ".new"
-	// Write with the wanted permissions
-	if err := os.WriteFile(tmp, []byte(text), mode); err != nil {
+	// Create it fresh: a file or link that someone left at that name is removed, never written through
+	f, err := createFresh(tmp, mode)
+	// Return a create problem
+	if err != nil {
 		// Return the problem
 		return err
 	}
-	// Set the permissions again, because a umask may have removed some
-	if err := os.Chmod(tmp, mode); err != nil {
+	// Write the text
+	if _, err := f.WriteString(text); err != nil {
+		// Close and return the problem
+		f.Close()
+		// Return it
+		return err
+	}
+	// Set the permissions again on the open file, because a umask may have removed some
+	if err := f.Chmod(mode); err != nil {
+		// Close and return the problem
+		f.Close()
+		// Return it
+		return err
+	}
+	// Close the file
+	if err := f.Close(); err != nil {
 		// Return the problem
 		return err
 	}
@@ -193,7 +209,7 @@ func installDesktop(cfg Config) []string {
 		return append(done, "warning: cannot write the desktop icon "+dest+": "+err.Error())
 	}
 	// The file must belong to the user, not to root
-	if err := os.Chown(dest, u.UID, u.GID); err != nil {
+	if err := os.Lchown(dest, u.UID, u.GID); err != nil {
 		// A problem is only a warning
 		done = append(done, "warning: cannot give the desktop icon to "+u.Name+": "+err.Error())
 	}

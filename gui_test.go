@@ -196,6 +196,16 @@ func TestGuiInstallAndSettings(t *testing.T) {
 		// Report the missing refusal
 		t.Fatalf("bad setting: code %d", code)
 	}
+	// A program path cannot be changed through the window (only the settings file may): refused, and the file keeps the old value
+	if code, out := call(h, "POST", "/api/settings", "127.0.0.1:8762", "secret", `{"kubectlPath":"/tmp/not-kubectl"}`); code != 400 {
+		// Report the missing refusal
+		t.Fatalf("file-only setting: code %d: %v", code, out)
+	}
+	// The same value as before is accepted (the form sends every value back)
+	if code, out := call(h, "POST", "/api/settings", "127.0.0.1:8762", "secret", `{"kubectlPath":"`+s.cfg.KubectlPath+`"}`); code != 200 {
+		// Report the wrong refusal
+		t.Fatalf("same file-only value: code %d: %v", code, out)
+	}
 	// Install and settings must never touch the cluster
 	if f.patches != 0 || f.pluginStarts != 0 {
 		// Report the unwanted change

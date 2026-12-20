@@ -1440,6 +1440,8 @@ function drawPerf(a) {
 }
 
 // Build the settings form once from the settings in the picture
+// The settings that only the settings file may change (the same list as the program checks when saving)
+const FILE_ONLY = ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath", "vllmLockFile"];
 function buildForm(a) {
   // Take the form
   const f = $("setform"); f.replaceChildren();
@@ -1468,6 +1470,9 @@ function buildForm(a) {
     const mark = () => row.classList.toggle("edited", !same(valueOf(inp), baseline[k] === null && inp.dataset.list ? [] : baseline[k]));
     inp.oninput = mark; inp.onchange = mark;
     // Put name, input with pen and the short description into the row
+    // Programs and places that the administrator login uses cannot be changed from this page: no pen, and a plain note where to change them
+    if (FILE_ONLY.includes(k)) { cell.append(inp); const lk = el("small", "", HELP[k] || ""); lk.append(document.createElement("br"), document.createTextNode("Locked here: change it in the settings file as administrator, then start KslotFit again.")); row.append(name, cell, lk); rows[k] = row; return; }
+    // The other settings get the pen and the short description
     cell.append(inp, pen); row.append(name, cell, el("small", "", HELP[k] || "")); rows[k] = row;
     // The sizes get a live helper: it shows the memory left after each size while the user types
     if (k === "plannedGiB") { attachPlanHelper(row, inp, pen); attachPlanGrid(row, inp, pen); }
@@ -1482,6 +1487,7 @@ function buildForm(a) {
     ["Force load and memory alarm", ["allowForceLoad", "forceOverheadPercent", "alarmSound", "alarmFloorGiB"]],
     ["Names shown in the window", ["aliases"]],
     ["Window, backups, log and tools", ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath"]],
+    ["vLLM models", ["vllmSelector", "vllmLockFile", "modelStartSeconds", "modelStopSeconds"]],
     ["Normal users (view only)", ["viewKubeconfig", "logGroup"]]
   ];
   // Settings that no section names

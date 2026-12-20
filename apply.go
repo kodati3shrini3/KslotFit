@@ -55,7 +55,7 @@ func newLogger(cfg Config, screen io.Writer) (*Logger, error) {
 		return nil, fmt.Errorf("cannot create log folder: %w", err)
 	}
 	// Open the log file for adding lines at the end
-	f, err := os.OpenFile(cfg.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	f, err := os.OpenFile(cfg.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW, 0o640)
 	// Without a log file apply mode must not run (requirement F8)
 	if err != nil {
 		// Return the problem
@@ -337,7 +337,7 @@ func changeAndVerify(cfg Config, text string, want int, before []GpuPod, log *Lo
 	return checkPods(cfg, before)
 }
 
-// lock makes sure only one kslotfit changes the cluster at a time
+// lock makes sure only one kslotfit changes the cluster at a time (the window and the command line share it)
 func lock(cfg Config) (func(), error) {
 	// Create the backup folder first because the lock file lives there
 	if err := os.MkdirAll(cfg.BackupDir, 0o700); err != nil {
@@ -346,51 +346,50 @@ func lock(cfg Config) (func(), error) {
 	}
 	// Name the lock file
 	path := filepath.Join(cfg.BackupDir, "kslotfit.lock")
-	// Try twice: the second try follows the removal of a stale lock file
-	for try := 0; try < 2; try++ {
-		// Create the file only when it does not exist yet
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		// A new file means this kslotfit owns the lock
-		if err == nil {
-			// Write the process number so that others can tell whether this lock is alive
-			fmt.Fprintf(f, "%d\n", os.Getpid())
-			// Close the file; its existence is the lock
-			f.Close()
-			// Return the function that removes the lock again
-			return func() { os.Remove(path) }, nil
-		}
-		// The file exists: a live owner means another change is running
-		if !lockIsStale(path) {
-			// Explain what is going on
-			return nil, fmt.Errorf("another KslotFit change is running (lock file %s)", path)
-		}
-		// A lock left by a stopped or killed kslotfit is removed and the loop tries again
-		os.Remove(path)
+	// Open (or create) the file without following a symbolic link; the file itself stays, only the kernel lock on it changes hands
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	// A file that cannot be opened is an error
+	if err != nil {
+		// Return the problem
+		return nil, fmt.Errorf("cannot open the lock file %s: %w", path, err)
 	}
-	// Both tries failed
-	return nil, errors.New("cannot take the lock file " + path)
+	// Ask the kernel for the lock without waiting: it is freed when this program ends, however it ends, so nothing can be stale
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		// Who holds it (the number written by the holder)
+		holder := changeLockHolder(f)
+		// Close our handle
+		f.Close()
+		// Explain what is going on
+		return nil, fmt.Errorf("another KslotFit change is running%s (lock file %s)", holder, path)
+	}
+	// Replace the old content with the number of this program, so that others can name the holder
+	_ = f.Truncate(0)
+	// Write the process number at the start of the file
+	_, _ = f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
+	// Return the function that releases the lock again
+	return func() {
+		// Release the kernel lock
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		// Close the file
+		f.Close()
+	}, nil
 }
 
-// lockIsStale tells whether the owner of a lock file is gone (killed, stopped or an older kslotfit)
-func lockIsStale(path string) bool {
-	// Read the file
-	data, err := os.ReadFile(path)
-	// A vanished file is free to take; any other read problem is treated as "in use"
-	if err != nil {
-		// Report whether the file is simply gone
-		return os.IsNotExist(err)
+// changeLockHolder reads the process number of the lock holder for the message (empty when unknown)
+func changeLockHolder(f *os.File) string {
+	// Read a few bytes from the start
+	buf := make([]byte, 32)
+	// Read at the start of the file
+	n, _ := f.ReadAt(buf, 0)
+	// The text holds the process number
+	pid, err := strconv.Atoi(strings.TrimSpace(string(buf[:n])))
+	// No usable number
+	if err != nil || pid <= 0 {
+		// Say nothing about the holder
+		return ""
 	}
-	// The file holds the process number of its owner
-	pid, perr := strconv.Atoi(strings.TrimSpace(string(data)))
-	// No process number (lock of an older kslotfit): stale once it is older than a minute
-	if perr != nil {
-		// Look at the age of the file
-		info, serr := os.Stat(path)
-		// Old enough means stale
-		return serr == nil && time.Since(info.ModTime()) > time.Minute
-	}
-	// Signal 0 only asks whether the process exists; "no such process" means the owner is gone
-	return syscall.Kill(pid, 0) == syscall.ESRCH
+	// Name the holder
+	return " (process " + strconv.Itoa(pid) + ")"
 }
 
 // diskFree returns the free bytes on the disk that holds dir (or its nearest existing parent); -1 when unknown

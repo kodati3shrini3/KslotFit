@@ -130,7 +130,7 @@ const TOPICS = [
     ],
     after: "<b>Afterwards:</b> if you want other slot sizes, go to topic 4. If you want more slots, go to topic 5." },
   { title: "4. Plan the slot sizes (Settings)",
-    intro: "Settings say how memory is planned across the slots. Saving settings never touches the cluster. The last slot is always the rest of the free memory and is calculated, never typed. Only the administrator can save: a normal user sees the settings but cannot save them. The section Normal users (view only) holds two settings: viewKubeconfig (the file of the read-only account) and logGroup (the group that may read the log).",
+    intro: "Settings say how memory is planned across the slots. Saving settings never touches the cluster. The last slot is always the rest of the free memory and is calculated, never typed. Only the administrator can save: a normal user sees the settings but cannot save them. Six settings are locked in the window and can only be changed in the settings file by the administrator: listenAddress, backupDir, logFile, kubectlPath, nvidiaSmiPath and vllmLockFile, because KslotFit uses these as root. The section Normal users (view only) holds two settings: viewKubeconfig (the file of the read-only account) and logGroup (the group that may read the log).",
     lanes: ["You", "KslotFit", "Settings file"],
     steps: [
       [0, "Open the Settings tab. Fields are locked: click the red pen to edit one."],
