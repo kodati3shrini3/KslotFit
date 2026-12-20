@@ -26,3 +26,18 @@ kubeconfig
 .vscode/
 *.swp
 .DS_Store
+# downloads and archives must never be committed
+*.tar
+*.tar.gz
+*.tgz
+*.tar.bz2
+*.tar.xz
+*.zip
+*.7z
+*.rar
+# more backup names
+*.backup
+*.orig
+# two loose style files that sit in the repo folder and are not part of the program
+kslotfit-help.css
+kslotfit-window.css

@@ -1,6 +1,6 @@
 [Desktop Entry]
-# Step G-5.2: desktop and menu entry of KslotFit (written by the KslotFit install, which fills in the launcher path)
-# Simple description: a click opens a terminal that runs the launcher (window as root) and the page in the browser
+# Step G-5.2 (updated in G-10.1): desktop and menu entry of KslotFit (written by the KslotFit install, which fills in the launcher path)
+# Simple description: a click runs the launcher, which asks in a GTK3 pop-up, starts the window in the background and opens the page in the browser
 Type=Application
 # The name shown under the icon
 Name=KslotFit
@@ -10,7 +10,7 @@ Comment=Set GPU time-slice slots from real memory
 Exec={{LAUNCHER}}
 # The icon name: the file kslotfit.svg in the system icon folder
 Icon=kslotfit
-# Open in a terminal, because the window runs in the foreground and asks for the sudo password
-Terminal=true
+# No terminal: the launcher uses pop-ups (and opens a terminal itself only when the pop-up tool zenity is missing)
+Terminal=false
 # Where the entry appears in the application menu
 Categories=System;Monitor;

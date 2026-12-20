@@ -89,12 +89,12 @@ func TestInstallPlacesDesktopFiles(t *testing.T) {
 		}
 	}
 	// The desktop icon starts the launcher that was installed
-	if data, _ := os.ReadFile(filepath.Join(f.home, "Desktop", "kslotfit.desktop")); !strings.Contains(string(data), "Exec="+launcher+"\n") || !strings.Contains(string(data), "Terminal=true") {
+	if data, _ := os.ReadFile(filepath.Join(f.home, "Desktop", "kslotfit.desktop")); !strings.Contains(string(data), "Exec="+launcher+"\n") || !strings.Contains(string(data), "Terminal=false") {
 		// Report the problem
 		t.Fatalf("desktop icon does not start the launcher:\n%s", data)
 	}
 	// The launcher knows the installed program, the address and the port, and offers the choice between administrator and normal user
-	if data, _ := os.ReadFile(launcher); !strings.Contains(string(data), `BIN="`+installBinPath+`"`) || !strings.Contains(string(data), `URL="http://127.0.0.1:8762"`) || !strings.Contains(string(data), ":8762 ") || !strings.Contains(string(data), "Administrator (sudo)") || !strings.Contains(string(data), "Normal user") || !strings.Contains(string(data), "sudo -v ||") || !strings.Contains(string(data), `grep -q ":8762 " && break`) {
+	if data, _ := os.ReadFile(launcher); !strings.Contains(string(data), `BIN="`+installBinPath+`"`) || !strings.Contains(string(data), `URL="http://127.0.0.1:8762"`) || !strings.Contains(string(data), ":8762 ") || !strings.Contains(string(data), "Administrator (sudo)") || !strings.Contains(string(data), "Normal user") || !strings.Contains(string(data), "zenity --password") || !strings.Contains(string(data), "sudo -S") || !strings.Contains(string(data), "Stop KslotFit") {
 		// Report the problem
 		t.Fatalf("launcher is wrong:\n%s", data)
 	}
