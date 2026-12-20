@@ -18,6 +18,7 @@ var uiDiskFiles = map[string]string{
 	"app.js":     "ui/app.js",   // the page code
 	"app.css":    "ui/app.css",  // the page style
 	"theme.js":   "ui/theme.js", // the theme setter
+	"i18n.js":    "ui/i18n.js",  // the language engine
 }
 
 // uiFileMaxBytes is the biggest page file that is read (a mistake, not a page, is bigger)
@@ -62,6 +63,12 @@ func readUIFile(dir, name string) (string, error) {
 		// Say so
 		return "", fmt.Errorf("%s is not a page file", name)
 	}
+	// Read it under the rules
+	return readUIRel(dir, rel)
+}
+
+// readUIRel reads one file of the folder by its place inside it (a page file or a language file), under the same rules
+func readUIRel(dir, rel string) (string, error) {
 	// The folder that holds the file must be fine too (the ui folder is a second folder)
 	if err := checkUIFolder(filepath.Dir(filepath.Join(dir, rel))); err != nil {
 		// Report it
@@ -121,7 +128,7 @@ func readUIFile(dir, name string) (string, error) {
 	return string(data), nil
 }
 
-// checkUIDir checks the whole folder at start: the folder, the ui folder and the four files must all be readable under the rules
+// checkUIDir checks the whole folder at start: the folder, the ui folder, the page files and the language files must all be readable under the rules
 func checkUIDir(dir string) error {
 	// The folder itself
 	if err := checkUIFolder(dir); err != nil {
@@ -132,6 +139,21 @@ func checkUIDir(dir string) error {
 	for name := range uiDiskFiles {
 		// Read it once; the text is not kept
 		if _, err := readUIFile(dir, name); err != nil {
+			// Report it
+			return err
+		}
+	}
+	// The language files that exist must follow the same rules
+	codes, err := diskLangCodes(dir)
+	// Report a problem
+	if err != nil {
+		// Report it
+		return err
+	}
+	// Read each one once; the text is not kept
+	for _, c := range codes {
+		// Check it
+		if _, err := readUIRel(dir, "ui/lang/"+c+".js"); err != nil {
 			// Report it
 			return err
 		}
