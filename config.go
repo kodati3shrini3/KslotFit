@@ -59,6 +59,7 @@ type Config struct {
 	AlarmSound            bool      `json:"alarmSound"`            // true: the memory alarm also beeps (the red banner always shows)
 	AlarmFloorGiB         float64   `json:"alarmFloorGiB"`         // the alarm sounds while a model loads or unloads and less than this much memory is free (0 switches the alarm off)
 	ViewKubeconfig        string    `json:"viewKubeconfig"`        // kubeconfig file of the read-only account that a normal user reads the cluster with; "~" is the home folder of that user; empty: no read-only account
+	Language              string    `json:"language"`              // language of the log file and of the install dialog in the terminal (two letters: en, de, fr); chosen when installing
 	LogGroup              string    `json:"logGroup"`              // group that may read the log file (the log folder and file are given to it); empty: the log stays root-only
 }
 
@@ -118,6 +119,7 @@ func defaultConfig() Config {
 		AlarmSound:            true,                                                                              // the alarm beeps (decision 2026-12-11)
 		AlarmFloorGiB:         15,                                                                                // alarm below 15 GiB free: memory jumped 7 GiB in 4 seconds while a model loaded (measured 2026-12-11)
 		ViewKubeconfig:        "~/.config/kslotfit/view.kubeconfig",                                              // each normal user keeps the read-only kubeconfig in their own home folder
+		Language:              "en",                                                                              // English until the user picks another language while installing
 		LogGroup:              "kslotfit",                                                                        // the dedicated group that may read the log (it must exist; install notes it when it does not)
 	}
 }
@@ -252,6 +254,11 @@ func (c Config) validate() error {
 	if strings.ContainsAny(c.ViewKubeconfig, "\r\n\x00") {
 		// Report the problem
 		return errors.New("viewKubeconfig must be a file path on one line, or empty")
+	}
+	// The language is two lower-case letters (an unknown one is shown as English, so a removed language file never breaks the settings)
+	if !langCodeRe.MatchString(c.Language) {
+		// Report the problem
+		return errors.New("language must be two lower-case letters, for example en, de or fr")
 	}
 	// The aliases must be readable
 	if _, err := parseAliases(c.Aliases); err != nil {

@@ -87,6 +87,9 @@ details.topic > summary { padding:7px 12px; font-weight:700; cursor:pointer; bor
   <div id="topics"></div>
   <div class="bottom"><button id="back2" type="button">Back to KslotFit</button></div>
 </main>
+<!-- The language engine and the list of languages (the same files as the window; the chosen language is read from the browser) -->
+<script src="/ui/i18n.js"></script>
+<script src="/ui/lang/list.js"></script>
 <script>
 // The lanes (columns) and steps (boxes) of every topic. A step is [lane number counted from 0, text]. Reading order = step order.
 const TOPICS = [
@@ -308,6 +311,8 @@ function drawSwim(host, t) {
   t.lanes.forEach((name, i) => { const d = document.createElement("div"); d.className = "lane" + (i % 2 ? " odd" : ""); d.style.left = i * laneW + "px"; d.style.width = laneW + "px"; const b = document.createElement("b"); b.textContent = name; d.append(b); host.append(d); });
   // The step boxes (placed later, once their heights are known)
   const boxes = t.steps.map((s, i) => { const d = document.createElement("div"); d.className = "box"; d.style.width = (laneW - 24) + "px"; d.style.left = s[0] * laneW + 12 + "px"; d.textContent = (i + 1) + ". " + s[1]; host.append(d); return d; });
+  // Translate the lane names and the boxes now, before measuring: a translated text is longer, and boxes measured in English would be too short for the arrows
+  if (window.KslotI18n && window.KslotI18n.apply) window.KslotI18n.apply(host);
   // One row height for all steps: the tallest box plus a gap for the arrow
   const rowH = Math.max(...boxes.map(b => b.offsetHeight)) + gap, total = headH + t.steps.length * rowH;
   // Put every box in its row
@@ -365,6 +370,8 @@ TOPICS.forEach(t => {
   new ResizeObserver(() => { if (d.open && sw.clientWidth > 0 && sw.clientWidth !== lastW) { lastW = sw.clientWidth; drawSwim(sw, t); } }).observe(sw);
   list.append(d);
 });
+// Draw the open diagrams again when the language changes (the texts change their length)
+document.addEventListener("kslotfit:lang", () => list.querySelectorAll("details.topic").forEach(d => d._redraw()));
 // Draw the open diagrams again when the window size or the zoom changes
 window.addEventListener("resize", () => list.querySelectorAll("details.topic").forEach(d => d._redraw()));
 // Colour theme: light or dark; the choice is shared with the window through this browser

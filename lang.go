@@ -137,7 +137,16 @@ func (s *server) handleLang(w http.ResponseWriter, r *http.Request, file string)
 			quoted = append(quoted, fmt.Sprintf("%q", c))
 		}
 		// The list calls the engine, which then loads each file
-		writeUIText(w, langKind, "KslotI18n.expect(["+strings.Join(quoted, ",")+"]);\n")
+		// The language chosen at install is the first one shown (only when its page file exists; the setting is checked to be two letters)
+		s.mu.Lock()
+		def := s.cfg.Language
+		s.mu.Unlock()
+		// A language without a page file is not offered
+		if !containsString(codes, def) {
+			// English
+			def = "en"
+		}
+		writeUIText(w, langKind, "KslotI18n.expect(["+strings.Join(quoted, ",")+"], "+fmt.Sprintf("%q", def)+");\n")
 		// Stop here
 		return
 	}
@@ -178,4 +187,18 @@ func (s *server) handleLang(w http.ResponseWriter, r *http.Request, file string)
 	}
 	// Send it with its type
 	writeUIText(w, langKind, body)
+}
+
+// containsString says whether the list holds the text
+func containsString(list []string, v string) bool {
+	// Look at every entry
+	for _, x := range list {
+		// Found
+		if x == v {
+			// Yes
+			return true
+		}
+	}
+	// No
+	return false
 }

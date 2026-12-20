@@ -67,9 +67,9 @@ func TestHardFileOnlySettings(t *testing.T) {
 	if err := checkWebSettings(old, next); err != nil {
 		t.Fatalf("an ordinary setting was refused: %v", err)
 	}
-	// The list of file-only settings must match what the page locks (six names)
-	if len(fileOnlySettings) != 6 {
-		t.Fatalf("file-only settings: %d, want 6", len(fileOnlySettings))
+	// The list of file-only settings must match what the page locks (seven names)
+	if len(fileOnlySettings) != 7 {
+		t.Fatalf("file-only settings: %d, want 7", len(fileOnlySettings))
 	}
 }
 

@@ -157,7 +157,10 @@ func writeEmbedded(name, dest string, mode os.FileMode, repl map[string]string) 
 }
 
 // installDesktop places launcher, icon, menu entry and the desktop icon; a problem is a warning and never stops the install
-func installDesktop(cfg Config) []string {
+func installDesktop(cfg Config) []string { return installDesktopIn(cfg, "en") }
+
+// installDesktopIn is installDesktop with the steps written in a language
+func installDesktopIn(cfg Config, lang string) []string {
 	// What was done, for the user
 	var done []string
 	// The port in the listen address (the launcher looks for it)
@@ -174,17 +177,17 @@ func installDesktop(cfg Config) []string {
 		name, dest, what string
 		mode             os.FileMode
 	}{
-		{"kslotfit-launcher.sh", launcherPath(), "launcher ready", 0o755},                           // the script that starts the window
-		{"kslotfit.svg", filepath.Join(iconDir, "kslotfit.svg"), "icon ready", 0o644},               // the icon
-		{"kslotfit.desktop", filepath.Join(menuDir, "kslotfit.desktop"), "menu entry ready", 0o644}, // the application menu entry
+		{"kslotfit-launcher.sh", launcherPath(), "launcher ready: %s", 0o755},                           // the script that starts the window
+		{"kslotfit.svg", filepath.Join(iconDir, "kslotfit.svg"), "icon ready: %s", 0o644},               // the icon
+		{"kslotfit.desktop", filepath.Join(menuDir, "kslotfit.desktop"), "menu entry ready: %s", 0o644}, // the application menu entry
 	} {
 		// Write it
 		if err := writeEmbedded(f.name, f.dest, f.mode, repl); err != nil {
 			// A problem is only a warning
-			done = append(done, "warning: cannot write "+f.dest+": "+err.Error())
+			done = append(done, warnPrefix(lang)+trf(lang, "cannot write %s: %s", f.dest, err.Error()))
 		} else {
 			// Remember the step
-			done = append(done, f.what+": "+f.dest)
+			done = append(done, trf(lang, f.what, f.dest))
 		}
 	}
 	// Tell the system about the new icon and entry
@@ -194,31 +197,31 @@ func installDesktop(cfg Config) []string {
 	// Without that person there is no desktop icon
 	if err != nil {
 		// Explain
-		return append(done, "warning: no desktop icon: "+err.Error()+" (the application menu entry works)")
+		return append(done, warnPrefix(lang)+trf(lang, "no desktop icon: %s (the application menu entry works)", err.Error()))
 	}
 	// Only put the icon on a desktop that exists
 	if st, err := os.Stat(filepath.Join(u.Home, "Desktop")); err != nil || !st.IsDir() {
 		// Explain
-		return append(done, "warning: no Desktop folder in "+u.Home+", so no desktop icon (the application menu entry works)")
+		return append(done, warnPrefix(lang)+trf(lang, "no Desktop folder in %s, so no desktop icon (the application menu entry works)", u.Home))
 	}
 	// Write the desktop icon
 	dest := desktopIconPath(u)
 	// The icon is an executable text file
 	if err := writeEmbedded("kslotfit.desktop", dest, 0o755, repl); err != nil {
 		// A problem is only a warning
-		return append(done, "warning: cannot write the desktop icon "+dest+": "+err.Error())
+		return append(done, warnPrefix(lang)+trf(lang, "cannot write the desktop icon %s: %s", dest, err.Error()))
 	}
 	// The file must belong to the user, not to root
 	if err := os.Lchown(dest, u.UID, u.GID); err != nil {
 		// A problem is only a warning
-		done = append(done, "warning: cannot give the desktop icon to "+u.Name+": "+err.Error())
+		done = append(done, warnPrefix(lang)+trf(lang, "cannot give the desktop icon to %s: %s", u.Name, err.Error()))
 	}
 	// Remember the step
-	done = append(done, "desktop icon ready for "+u.Name+": "+dest)
+	done = append(done, trf(lang, "desktop icon ready for %s: %s", u.Name, dest))
 	// Allow the desktop to launch it
 	if err := trustDesktopIcon(u, dest); err != nil {
 		// Explain the one manual step
-		done = append(done, "warning: right-click the desktop icon and choose Allow Launching ("+firstLine(err.Error())+")")
+		done = append(done, warnPrefix(lang)+trf(lang, "right-click the desktop icon and choose Allow Launching (%s)", firstLine(err.Error())))
 	}
 	// Return what was done
 	return done

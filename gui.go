@@ -588,8 +588,22 @@ func (s *server) handleInstall(w http.ResponseWriter, r *http.Request) {
 		// Stop here
 		return
 	}
-	// Do the installation
-	done, err := doInstall(s.cfg, s.configPath)
+	// The language of the window (its flag) is kept in the settings file when it is a language that exists
+	lang, saveLang := "", false
+	// The window keeps its language in a cookie
+	if c, cerr := r.Cookie("kslotfit_lang"); cerr == nil && langCodeRe.MatchString(c.Value) {
+		// Only a language that exists
+		lang = c.Value
+		// English always exists, another language needs its table
+		saveLang = knownLang(lang) == lang
+	}
+	// A language that does not exist is not saved
+	if saveLang {
+		// Keep it in the settings that are saved now
+		s.cfg.Language = lang
+	}
+	// Do the installation (the steps are English: the window translates them itself)
+	done, err := doInstallIn(s.cfg, s.configPath, "en", saveLang)
 	// Report a problem together with the steps that were done
 	if err != nil {
 		// Answer "conflict"

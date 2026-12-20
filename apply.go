@@ -45,6 +45,7 @@ type Backup struct {
 type Logger struct {
 	out  io.Writer // screen and file together
 	file *os.File  // the open log file
+	lang string    // the language of the lines (chosen at install); English when empty
 }
 
 // newLogger opens the log file and returns a logger
@@ -64,13 +65,13 @@ func newLogger(cfg Config, screen io.Writer) (*Logger, error) {
 	// Share the log with the log group (a failure only means the log stays root-only)
 	shareLogWithGroup(cfg)
 	// Return a logger that writes to the screen and the file
-	return &Logger{out: io.MultiWriter(screen, f), file: f}, nil
+	return &Logger{out: io.MultiWriter(screen, f), file: f, lang: knownLang(cfg.Language)}, nil
 }
 
 // logf writes one line with a timestamp
 func (l *Logger) logf(format string, args ...any) {
-	// Print the time, then the message
-	fmt.Fprintf(l.out, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, args...))
+	// Print the time, then the message in the language of the log (the English text is the key; a text without translation stays English)
+	fmt.Fprintf(l.out, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), trf(l.lang, format, args...))
 }
 
 // close closes the log file
