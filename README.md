@@ -36,8 +36,8 @@ If you need strict walls between users, time-slicing is not the right tool.
 | `kubectl` and `nvidia-smi` | With cluster access |
 | An NVIDIA GPU and enough memory | A memory pool of 32 GiB or more (a setting) |
 | `sudo` | Needed to install and to apply a change |
-| A web browser | The window listens on `127.0.0.1:8762` (this machine only) |
-| Go 1.22 or newer | Only to build from source. KslotFit uses only the Go standard library. |
+| A web browser | The window opens in your browser on this machine |
+| Go 1.22 or newer | Only to build from source. A current supported release (1.26 or newer) is recommended. KslotFit uses only the Go standard library. |
 
 ## Quick start
 
@@ -55,7 +55,7 @@ sudo ./kslotfit install
 sudo kslotfit gui
 ```
 
-Then open http://127.0.0.1:8762. The **Help** button in the window explains every step with pictures.
+Then open the address that `kslotfit gui` prints. The **Help** button in the window explains every step with pictures.
 
 ## Commands
 
@@ -79,8 +79,6 @@ Then open http://127.0.0.1:8762. The **Help** button in the window explains ever
 | Automatic rollback | If the check after the change fails, the old value is restored |
 | One rollback rehearsal first | A real change is refused until one rehearsal has passed on this machine (a setting, on by default) |
 | Load check | A change is refused while the GPU has load. Cut the load first, or accept losing it explicitly. |
-| Local only | The window listens on `127.0.0.1` and refuses other hosts |
-| No Secrets read | KslotFit does not read Kubernetes Secrets |
 
 ## What you see in the window
 
@@ -102,11 +100,11 @@ The settings file is `/etc/kslotfit/kslotfit.json`. A missing file means "use th
 | `minPoolGiB` | 32 | Smallest memory pool on which KslotFit may be used |
 | `greenPercent` / `redPercent` | 70 / 80 | Green zone ends at 70 percent of the pool, red zone starts at 80 percent |
 | `hardMaxSlots` | 6 | Upper limit for the slot count KslotFit suggests |
-| `listenAddress` | `127.0.0.1:8762` | Address of the window (this machine only) |
+| `listenAddress` | local address | Where the window is reached |
 
 ## Tested on
 
-An NVIDIA DGX Spark (one GPU, shared memory) running K3s with the NVIDIA GPU Operator. KslotFit is an early version (`0.1.0-dev`). Other setups are untested, so run `kslotfit preflight` and read its checklist first. Kubernetes distributions other than K3s are not tested.
+An NVIDIA GPU with shared memory, running K3s with the NVIDIA GPU Operator. KslotFit is an early version (`0.1.0-dev`). Other setups are untested, so run `kslotfit preflight` and read its checklist first. Kubernetes distributions other than K3s are not tested.
 
 ## Tests
 
