@@ -24,6 +24,8 @@
 <header>
   <!-- The tombaCat picture, first in the header, in line with the blue bars below; ui/app.js shows it only when the header stays on one row -->
   <img class="tombacat" id="tombacat" src="/assets/tombacat.jpg" alt="tombaCat: Dev &amp; Ops Toolkit for Local LLMs">
+  <!-- Click case: an invisible button lying exactly over the small picture opens the large view, without a script -->
+  <button type="button" class="tombazoom" popovertarget="tombabig" aria-label="tombaCat"></button>
   <!-- The product logo with its one-line subtitle (the h1 keeps the name for screen readers) -->
   <h1 class="brand"><img class="appicon" src="/assets/kslotfit-icon.png" alt=""><img src="/assets/kslotfit-logo.png" alt="KslotFit"><span class="subcol"><span class="sub" data-i18n="GPU slots and monitor for LLMs">GPU slots and monitor for LLMs</span><span class="rolechip" id="rolechip"></span></span></h1>
   <!-- The controls on the right, kept together: text size, colour theme, Close, Help, About -->
@@ -44,6 +46,11 @@
     <button class="closebtn" id="quitbtn" type="button" title="Close KslotFit: leave the models running, or unload some first. Restart with the desktop icon or: sudo kslotfit gui" data-i18n-title="Close KslotFit: leave the models running, or unload some first. Restart with the desktop icon or: sudo kslotfit gui" aria-label="Close KslotFit" data-i18n-aria="Close KslotFit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v9.5"/><path d="M18.4 5.6a9 9 0 1 1-12.8 0"/></svg><span class="sr" data-i18n="Close KslotFit">Close KslotFit</span></button>
   </div>
 </header>
+<!-- Large view: a click on the picture or outside it closes it (Esc too) -->
+<div id="tombabig" popover>
+  <!-- The picture is itself the close button -->
+  <button type="button" popovertarget="tombabig" popovertargetaction="hide" aria-label="tombaCat"><img src="/assets/tombacat-large.png" width="949" height="919" alt="tombaCat: Dev &amp; Ops Toolkit for Local LLMs"></button>
+</div>
 
 <!-- Where the facts come from: always shown, to every user, and filled by the script from the answer of the program -->
 <div class="srcbanner" id="srcbanner" role="note"><b id="srclead"></b> <span id="srctext"></span><small id="srctime"></small></div>

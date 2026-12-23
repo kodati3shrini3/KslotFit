@@ -730,6 +730,8 @@ function drawAlarm(a) {
   const al = a && a.alarm, box = $("alarm");
   // No alarm now: take it down when it was up
   if (!al || !al.active) { if (alarmShown) stopAlarm(); return; }
+  // Alarm case: close the large picture until the alarm is acknowledged (an error when it is already closed is harmless)
+  if (!alarmAck) { try { $("tombabig").hidePopover(); } catch (e) {} }
   // The alarm starts: band, beep every second (until acknowledged or memory recovers), flashing tab title
   if (!alarmShown) {
     alarmShown = true; alarmAck = false; box.hidden = false;
