@@ -22,6 +22,7 @@ type Check struct {
 	OK     bool   // true when the check passed
 	Info   bool   // true when the line is information only (never fails the preflight)
 	Detail string // what was found
+	Warn   bool   `json:"-"` // a failed line that is shown as a warning and does not stop an installation
 }
 
 // checksPass tells whether no check of a checklist failed
@@ -35,6 +36,20 @@ func checksPass(cs []Check) bool {
 		}
 	}
 	// Nothing failed
+	return true
+}
+
+// installChecksPass is checksPass for installing: failed warning lines do not stop it
+func installChecksPass(cs []Check) bool {
+	// Look at every line
+	for _, c := range cs {
+		// Only a failed line that is neither information nor a warning stops the installation
+		if !c.OK && !c.Info && !c.Warn {
+			// Report the failure
+			return false
+		}
+	}
+	// Nothing blocks the installation
 	return true
 }
 
@@ -81,6 +96,9 @@ func runPreflightIn(cfg Config, skipPort bool, lang string) []Check {
 	// Record where nvidia-smi was found or that it is missing
 	add("nvidia-smi installed", err == nil, orError(smi, err))
 
+	// Remember where the cluster checks start
+	first := len(cs)
+
 	// Check 4: the cluster must answer and offer GPU slots on at least one node
 	nodes, err := readNodes(cfg)
 	// Decide pass or fail and describe what was found
@@ -115,6 +133,12 @@ func runPreflightIn(cfg Config, skipPort bool, lang string) []Check {
 	}
 	// Record the replicas value or the problem
 	add("Time-slicing ConfigMap", err == nil, orError(trf(lang, "%s/%s key %q, replicas = %d", cfg.Namespace, cfg.ConfigMapName, cfg.ConfigMapKey, replicas), err))
+
+	// Cluster checks 4 to 6 only warn at install: the cluster may be stopped
+	for i := first; i < len(cs); i++ {
+		// Mark the line as a warning
+		cs[i].Warn = true
+	}
 
 	// Check 7: the memory pool must be readable and large enough
 	var st State
@@ -250,6 +274,9 @@ func printChecksIn(w io.Writer, cs []Check, _ string) bool {
 		if c.Info {
 			// Use the information symbol
 			sym = symbolInfo
+		} else if !c.OK && c.Warn {
+			// A failed cluster line gets the warning symbol; the preflight command still reports it as not ready
+			sym, allOK = symbolWarn, false
 		} else if !c.OK {
 			// Failed lines get the fail symbol and fail the whole preflight
 			sym, allOK = symbolFail, false

@@ -1,6 +1,6 @@
 // Step G-3.6: kslotfit install and uninstall
 // Simple description: shows what you must know before installing, asks you to
-// type the word install, and only then creates the settings file and folders.
+// type install or yes, and only then creates the settings file and folders.
 // It never touches the cluster.
 
 // Package main holds the whole kslotfit tool in one package (KISS)
@@ -267,13 +267,22 @@ func installTerminal(cfg Config, configPath string, in io.Reader, out io.Writer)
 	// Print the machine checklist
 	fmt.Fprintln(out, tr(lang, "Machine check:"))
 	// Run the checklist and remember whether it passed
-	ok := printChecksIn(out, runPreflightIn(cfg, false, lang), lang)
+	checks := runPreflightIn(cfg, false, lang)
+	// Print every line of the checklist
+	printChecksIn(out, checks, lang)
+	// Cluster warnings do not stop the installation
+	ok := installChecksPass(checks)
 	// A machine below the minimum requirements is not installed
 	if !ok {
 		// Explain and stop
 		fmt.Fprintln(out, symbolFail+" "+tr(lang, "this machine does not meet the minimum requirements. Nothing was installed."))
 		// Report the refusal
 		return exitRefused
+	}
+	// Something failed that is only a warning: say what to do
+	if !checksPass(checks) {
+		// One plain sentence
+		fmt.Fprintln(out, symbolWarn+" "+tr(lang, "cluster checks are warnings only: start the cluster before you change slots"))
 	}
 	// Installing needs root
 	if !isRoot() {
@@ -283,11 +292,13 @@ func installTerminal(cfg Config, configPath string, in io.Reader, out io.Writer)
 		return exitRefused
 	}
 	// Ask for the typed word (the word itself stays English in every language, because the program compares it exactly)
+	// Show both accepted answers in the three languages
+	fmt.Fprintln(out, symbolInfo+" Accepted / Zulässig / Accepté: install, yes")
 	fmt.Fprint(out, trf(lang, "Type %s and press Enter to install (anything else cancels):", installWord)+" ")
 	// Read one line from the terminal
 	line, _ := rd.ReadString('\n')
-	// Anything but the exact word cancels
-	if strings.TrimSpace(line) != installWord {
+	// Anything but install or yes cancels
+	if answer := strings.TrimSpace(line); answer != installWord && answer != "yes" {
 		// Explain and stop
 		fmt.Fprintln(out, symbolInfo+" "+tr(lang, "cancelled. Nothing was installed."))
 		// Report the refusal
@@ -325,7 +336,7 @@ func warnPrefix(lang string) string {
 	return tr(lang, "warning") + ": "
 }
 
-// askLanguage asks which language to use and returns its code; Enter keeps the language that is set now (English at the first install)
+// askLanguage asks which language to use and returns its code; the answer must be typed, Enter alone asks again
 func askLanguage(cfg Config, rd *bufio.Reader, out io.Writer) string {
 	// The choices
 	langs := msgLanguages()
@@ -334,30 +345,26 @@ func askLanguage(cfg Config, rd *bufio.Reader, out io.Writer) string {
 		// English
 		return "en"
 	}
-	// The default is the language that is set now
+	// Used only when the input ends: the default is the language that is set now
 	def := knownLang(cfg.Language)
-	// Three tries, then the default
-	for try := 0; try < 3; try++ {
+	// Ask until there is an answer
+	for {
 		// The question in the languages themselves, with the number of each
 		fmt.Fprintln(out, "Language / Sprache / Langue:")
-		// One line per language; the default is marked
+		// One line per language
 		for i, l := range langs {
-			// The marker
-			mark := ""
-			// The default
-			if l.Code == def {
-				// Marked
-				mark = "  (Enter)"
-			}
 			// Print the choice
-			fmt.Fprintf(out, "  %d  %s%s\n", i+1, l.Name, mark)
+			fmt.Fprintf(out, "  %d  %s\n", i+1, l.Name)
 		}
 		// Ask
+		// The instruction in the three languages
+		fmt.Fprintln(out, "Type the number, then press Enter / Zahl eingeben, dann Enter / Tapez le numéro, puis Entrée")
+		// The answer mark
 		fmt.Fprint(out, "> ")
-		// Read the answer (an end of input means the default)
+		// Read the answer
 		line, err := rd.ReadString('\n')
 		// Understand it
-		if code, ok := pickLanguage(line, def); ok {
+		if code, ok := pickLanguage(line, def); ok && strings.TrimSpace(line) != "" {
 			// Chosen
 			return code
 		}
@@ -367,8 +374,6 @@ func askLanguage(cfg Config, rd *bufio.Reader, out io.Writer) string {
 			return def
 		}
 	}
-	// Not understood three times: the default
-	return def
 }
 
 // uninstall removes the settings file, the installed program and the icon files, and keeps backups and logs

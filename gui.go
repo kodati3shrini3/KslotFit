@@ -595,7 +595,7 @@ func (s *server) handleInstall(w http.ResponseWriter, r *http.Request) {
 	// Release at the end
 	defer s.mu.Unlock()
 	// A machine below the minimum requirements is not installed
-	if !checksPass(runPreflight(s.cfg, true)) {
+	if !installChecksPass(runPreflight(s.cfg, true)) {
 		// Answer "conflict"
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "this machine does not meet the minimum requirements; nothing was installed"})
 		// Stop here

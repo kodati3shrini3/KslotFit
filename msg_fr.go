@@ -38,6 +38,7 @@ func init() {
 	m["Machine check:"] = "Contrôle de la machine :"
 	// install dialog
 	m["this machine does not meet the minimum requirements. Nothing was installed."] = "cette machine ne répond pas aux exigences minimales. Rien n'a été installé."
+	m["cluster checks are warnings only: start the cluster before you change slots"] = "les contrôles du cluster ne sont que des avertissements : démarrez le cluster avant de modifier les slots"
 	// install dialog
 	m["install needs root: start it with sudo. Nothing was installed."] = "L'installation nécessite root : lancez-la avec sudo. Rien n'a été installé."
 	// install dialog
