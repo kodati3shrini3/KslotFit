@@ -38,15 +38,15 @@ header { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding
 header h1 { font-size:1.2rem; margin:0; }
 /* The tombaCat picture stays hidden until ui/app.js finds that the header has room for it on one row */
 .tombacat { display:none; }
-/* The header is the frame that the picture is placed in. --tomba-size is the picture's width (the header height without its bottom line: 2.127rem of tag line and role tag plus 29px of gap and padding). --tomba-left places the side text of the picture on the line of the blue bars below (20px): take away the 4px white pad and the blank strip in the picture file (23 of its 1024 units). The left padding makes the two VISIBLE gaps equal (cat circle to icon, icon to logo): 8px plus the logo's thin blank edge (0.0585rem), less the blank strip at the right of the picture file (52 of its 1024 units) */
-header.withtomba { --tomba-size:calc(2.127rem + 29px); --tomba-left:calc(16px - (var(--tomba-size) - 8px) * 23 / 1024); position:relative; padding-left:calc(var(--tomba-left) + var(--tomba-size) + 8px + 0.0585rem - (var(--tomba-size) - 8px) * 52 / 1024); }
-/* The picture on its white pad: its side text in line with the blue bars, exactly as high as the header, 4px of white on all sides, in both themes; out of the normal flow, so it cannot make the header higher */
-header.withtomba .tombacat { display:block; position:absolute; left:var(--tomba-left); top:0; height:100%; width:auto; box-sizing:border-box; padding:4px; background:#fff; }
+/* The header is the frame that the picture is placed in. --tomba-size is the picture's width (the header height without its bottom line: 2.75rem brand row plus 24px of padding). --tomba-left places the side text of the picture on the line of the blue bars below (20px): take away the 1px white pad and the blank strip in the picture file (23 of its 1024 units). The left padding makes the two VISIBLE gaps equal (cat circle to icon, icon to logo): 8px plus the logo's thin blank edge (0.0585rem), less the blank strip at the right of the picture file (52 of its 1024 units) */
+header.withtomba { --tomba-size:calc(2.75rem + 24px); --tomba-left:calc(19px - (var(--tomba-size) - 2px) * 23 / 1024); position:relative; padding-left:calc(var(--tomba-left) + var(--tomba-size) + 8px + 0.0585rem - (var(--tomba-size) - 2px) * 52 / 1024); }
+/* The picture on its white pad: its side text in line with the blue bars, exactly as high as the header, 1px of white on all sides, in both themes; out of the normal flow, so it cannot make the header higher */
+header.withtomba .tombacat { display:block; position:absolute; left:var(--tomba-left); top:0; height:100%; width:auto; box-sizing:border-box; padding:1px; background:#fff; }
 /* The logo in the top bar: its height follows the text size (M or L) */
-header h1.brand { display:flex; flex:0 0 auto; align-items:center; gap:10px; }
+header h1.brand { display:flex; flex:0 0 auto; align-items:center; gap:10px; min-height:2.75rem; }
 header h1.brand img { height:2.3rem; width:auto; display:block; }
-/* The program icon (the same picture as the desktop icon) sits before the logo, as high as the logo, with a little room to its right */
-header h1.brand img.appicon { height:2.75rem; margin:-0.225rem 2px -0.225rem 0; }
+/* The program icon (the same picture as the desktop icon) sits before the logo, as high as the brand row, with a little room to its right */
+header h1.brand img.appicon { height:2.75rem; margin:0 2px 0 0; }
 header h1.brand .sub { font-size:0.8rem; font-weight:400; color:var(--muted); white-space:nowrap; }
 /* The tag line and the role tag under it, stacked */
 header h1.brand .subcol { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }

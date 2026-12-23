@@ -1,18 +1,12 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- KslotFit icon: two gauge arcs (compute purple, memory blue) over three time slices, one active (green); light card with vivid colours -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- rounded light square as the icon background, with a thin edge so that it also shows on a light desktop -->
-  <rect x="8" y="8" width="240" height="240" rx="44" fill="#f4f8ff" stroke="#b9c7dc" stroke-width="3"/>
-  <!-- light grey track of the outer (compute) gauge -->
-  <path d="M 50 150 A 78 78 0 0 1 206 150" fill="none" stroke="#d3dbe8" stroke-width="18" stroke-linecap="round"/>
-  <!-- compute value arc in vivid purple -->
-  <path d="M 50 150 A 78 78 0 0 1 177.7 89.9" fill="none" stroke="#8b3dff" stroke-width="18" stroke-linecap="round"/>
-  <!-- light grey track of the inner (memory) gauge -->
-  <path d="M 76 150 A 52 52 0 0 1 180 150" fill="none" stroke="#d3dbe8" stroke-width="14" stroke-linecap="round"/>
-  <!-- memory value arc in vivid blue -->
-  <path d="M 76 150 A 52 52 0 0 1 119.9 98.6" fill="none" stroke="#1f6bff" stroke-width="14" stroke-linecap="round"/>
-  <!-- three time slices: grey, active vivid green, grey -->
-  <rect x="48" y="180" width="40" height="34" rx="8" fill="#aab6c8"/>
-  <rect x="108" y="180" width="40" height="34" rx="8" fill="#12b45a"/>
-  <rect x="168" y="180" width="40" height="34" rx="8" fill="#aab6c8"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><!-- icon canvas, sharp at any size -->
+  <rect x="6" y="6" width="116" height="116" rx="21" fill="#ffffff" stroke="#6a86b8" stroke-width="6"/><!-- light tile with medium blue border -->
+  <g fill="none" stroke-linecap="round"><!-- gauge arcs with round ends -->
+    <path d="M21 74A43 43 0 0 1 107 74" stroke="#c5d0e6" stroke-width="13"/><!-- outer gauge background -->
+    <path d="M21 74A43 43 0 0 1 94.41 43.59" stroke="#8b1cff" stroke-width="13"/><!-- outer gauge value, purple -->
+    <path d="M39 74A25 25 0 0 1 89 74" stroke="#c5d0e6" stroke-width="11"/><!-- inner gauge background -->
+    <path d="M39 74A25 25 0 0 1 60.52 49.24" stroke="#005dff" stroke-width="11"/><!-- inner gauge value, blue -->
+  </g><!-- end of the arcs -->
+  <rect x="15" y="88" width="28" height="22" rx="6" fill="#7f8fb0"/><!-- left slot -->
+  <rect x="50" y="88" width="28" height="22" rx="6" fill="#00c853"/><!-- middle slot, active -->
+  <rect x="85" y="88" width="28" height="22" rx="6" fill="#7f8fb0"/><!-- right slot -->
 </svg>
