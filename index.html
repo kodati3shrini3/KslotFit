@@ -4,7 +4,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>KslotFit: GPU slots for K3s pods</title>
+<title>KslotFit: GPU slots and monitor for LLMs</title>
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Colour theme: read the saved choice before the page is painted (a file of its own, so the page needs no inline script) -->
@@ -22,8 +22,10 @@
 
 <!-- Top bar: name, version and whether changes are possible -->
 <header>
+  <!-- The tombaCat picture, first in the header, in line with the blue bars below; ui/app.js shows it only when the header stays on one row -->
+  <img class="tombacat" id="tombacat" src="/assets/tombacat.jpg" alt="tombaCat: Dev &amp; Ops Toolkit for Local LLMs">
   <!-- The product logo with its one-line subtitle (the h1 keeps the name for screen readers) -->
-  <h1 class="brand"><img class="appicon" src="/assets/kslotfit-icon.png" alt=""><img src="/assets/kslotfit-logo.png" alt="KslotFit"><span class="subcol"><span class="sub" data-i18n="GPU slots for K3s pods">GPU slots for K3s pods</span><span class="rolechip" id="rolechip"></span></span></h1>
+  <h1 class="brand"><img class="appicon" src="/assets/kslotfit-icon.png" alt=""><img src="/assets/kslotfit-logo.png" alt="KslotFit"><span class="subcol"><span class="sub" data-i18n="GPU slots and monitor for LLMs">GPU slots and monitor for LLMs</span><span class="rolechip" id="rolechip"></span></span></h1>
   <!-- The controls on the right, kept together: text size, colour theme, Close, Help, About -->
   <div class="hdractions">
     <!-- Text size switch: M (medium) or L (large, 24 percent larger) -->
@@ -215,7 +217,7 @@
 <dialog id="aboutdlg">
   <div style="text-align:center">
     <img src="/assets/kslotfit-logo.png" alt="KslotFit" style="width:min(340px,80%);height:auto">
-    <div style="color:var(--muted);margin:2px 0 4px">GPU slots for K3s pods</div>
+    <div style="color:var(--muted);margin:2px 0 4px">GPU slots and monitor for LLMs</div>
   </div>
   <!-- This installation: version, role and set-up state (moved here from the top bar) -->
   <h2>This window</h2>

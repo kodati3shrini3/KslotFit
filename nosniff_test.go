@@ -11,8 +11,8 @@ import (
 func TestPagesAndAssetsSendNosniff(t *testing.T) {
 	// A window on a pretend cluster
 	_, h := newTestServer(t, &fakeCluster{})
-	// The main page, the help page and the four pictures
-	for _, p := range []string{"/", "/help", "/assets/kslotfit-logo.png", "/assets/termgate-logo.png", "/assets/favicon.png", "/assets/kslotfit-icon.png"} {
+	// The main page, the help page and the five pictures
+	for _, p := range []string{"/", "/help", "/assets/kslotfit-logo.png", "/assets/termgate-logo.png", "/assets/favicon.png", "/assets/kslotfit-icon.png", "/assets/tombacat.jpg"} {
 		// Ask for it as the local window would
 		w := get(h, p, "127.0.0.1:8762")
 		// It must be served, and it must carry the header

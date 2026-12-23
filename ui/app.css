@@ -36,6 +36,12 @@ body { margin:0; font:1rem/1.45 system-ui, sans-serif; background:var(--bg); col
 /* Top bar with name and status */
 header { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
 header h1 { font-size:1.2rem; margin:0; }
+/* The tombaCat picture stays hidden until ui/app.js finds that the header has room for it on one row */
+.tombacat { display:none; }
+/* The header is the frame that the picture is placed in. --tomba-size is the picture's width (the header height without its bottom line: 2.127rem of tag line and role tag plus 29px of gap and padding). --tomba-left places the side text of the picture on the line of the blue bars below (20px): take away the 4px white pad and the blank strip in the picture file (23 of its 1024 units). The left padding makes the two VISIBLE gaps equal (cat circle to icon, icon to logo): 8px plus the logo's thin blank edge (0.0585rem), less the blank strip at the right of the picture file (52 of its 1024 units) */
+header.withtomba { --tomba-size:calc(2.127rem + 29px); --tomba-left:calc(16px - (var(--tomba-size) - 8px) * 23 / 1024); position:relative; padding-left:calc(var(--tomba-left) + var(--tomba-size) + 8px + 0.0585rem - (var(--tomba-size) - 8px) * 52 / 1024); }
+/* The picture on its white pad: its side text in line with the blue bars, exactly as high as the header, 4px of white on all sides, in both themes; out of the normal flow, so it cannot make the header higher */
+header.withtomba .tombacat { display:block; position:absolute; left:var(--tomba-left); top:0; height:100%; width:auto; box-sizing:border-box; padding:4px; background:#fff; }
 /* The logo in the top bar: its height follows the text size (M or L) */
 header h1.brand { display:flex; flex:0 0 auto; align-items:center; gap:10px; }
 header h1.brand img { height:2.3rem; width:auto; display:block; }

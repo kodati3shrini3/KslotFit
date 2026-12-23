@@ -1537,3 +1537,21 @@ if (!KEY) {
   // Second-by-second shares of GPU time per workload
   setInterval(pollShares, 1000);
 }
+
+// The tombaCat picture at the left of the header: shown only when the header stays on one row with it
+function fitTombaCat() {
+  // The header, the product name block and the group of controls
+  const head = document.querySelector("header"), brand = head.querySelector("h1.brand"), actions = head.querySelector(".hdractions");
+  // Try with the picture first
+  head.classList.add("withtomba");
+  // When the controls dropped to a second row, take the picture away again
+  if (actions.offsetTop >= brand.offsetTop + brand.offsetHeight) head.classList.remove("withtomba");
+}
+// Check again when the window width changes
+window.addEventListener("resize", fitTombaCat);
+// Check again when the name block or the controls change size (text size, language, role tag, install button)
+const tombaWatch = new ResizeObserver(fitTombaCat);
+// Watch both parts of the header
+document.querySelectorAll("header h1.brand, header .hdractions").forEach(x => tombaWatch.observe(x));
+// Check once at the start
+fitTombaCat();

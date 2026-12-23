@@ -17,7 +17,7 @@ KslotI18n.add({
   ],
   // The texts: the English sentence on the left, the French one on the right (one per line; the page shell for now, the rest follows in the next steps)
   texts: {
-    "GPU slots for K3s pods": "Slots GPU pour pods K3s", // page header (shell)
+    "GPU slots and monitor for LLMs": "Slots GPU et suivi pour LLM", // page header (shell)
     "Text size": "Taille du texte", // page header (shell)
     "Language": "Langue", // page header (shell)
     "Colour theme": "Thème de couleur", // page header (shell)
@@ -30,7 +30,7 @@ KslotI18n.add({
     "About KslotFit: what it does and does not do, and who made it": "À propos de KslotFit : ce qu'il fait et ne fait pas, et qui l'a créé", // page header (shell)
     "Close KslotFit": "Fermer KslotFit", // page header (shell)
     "Close KslotFit: leave the models running, or unload some first. Restart with the desktop icon or: sudo kslotfit gui": "Fermer KslotFit : laissez les modèles en cours ou déchargez-en d'abord. Redémarrage avec l'icône du bureau ou : sudo kslotfit gui", // page header (shell)
-    "KslotFit: GPU slots for K3s pods": "KslotFit : slots GPU pour pods K3s", // header, banner, tabs (shell)
+    "KslotFit: GPU slots and monitor for LLMs": "KslotFit : slots GPU et suivi pour LLM", // header, banner, tabs (shell)
     "Acknowledge (stop the beep)": "Acquitter (arrêter le bip)", // header, banner, tabs (shell)
     "Administrator": "Administrateur", // header, banner, tabs (shell)
     "Source of the facts:": "Source des faits :", // header, banner, tabs (shell)
