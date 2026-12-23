@@ -36,11 +36,17 @@ body { margin:0; font:1rem/1.45 system-ui, sans-serif; background:var(--bg); col
 /* Top bar with name and status */
 header { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
 header h1 { font-size:1.2rem; margin:0; }
+/* The tombaCat picture stays hidden until ui/app.js finds that the header has room for it on one row */
+.tombacat { display:none; }
+/* The header is the frame that the picture is placed in. --tomba-size is the picture's width (the header height without its bottom line: 2.75rem brand row plus 24px of padding). --tomba-left places the side text of the picture on the line of the blue bars below (20px): take away the 1px white pad and the blank strip in the picture file (23 of its 1024 units). The left padding makes the two VISIBLE gaps equal (cat circle to icon, icon to logo): 8px plus the logo's thin blank edge (0.0585rem), less the blank strip at the right of the picture file (52 of its 1024 units) */
+header.withtomba { --tomba-size:calc(2.75rem + 24px); --tomba-left:calc(19px - (var(--tomba-size) - 2px) * 23 / 1024); position:relative; padding-left:calc(var(--tomba-left) + var(--tomba-size) + 8px + 0.0585rem - (var(--tomba-size) - 2px) * 52 / 1024); }
+/* The picture on its white pad: its side text in line with the blue bars, exactly as high as the header, 1px of white on all sides, in both themes; out of the normal flow, so it cannot make the header higher */
+header.withtomba .tombacat { display:block; position:absolute; left:var(--tomba-left); top:0; height:100%; width:auto; box-sizing:border-box; padding:1px; background:#fff; }
 /* The logo in the top bar: its height follows the text size (M or L) */
-header h1.brand { display:flex; flex:0 0 auto; align-items:center; gap:10px; }
+header h1.brand { display:flex; flex:0 0 auto; align-items:center; gap:10px; min-height:2.75rem; }
 header h1.brand img { height:2.3rem; width:auto; display:block; }
-/* The program icon (the same picture as the desktop icon) sits before the logo, as high as the logo, with a little room to its right */
-header h1.brand img.appicon { height:2.75rem; margin:-0.225rem 2px -0.225rem 0; }
+/* The program icon (the same picture as the desktop icon) sits before the logo, as high as the brand row, with a little room to its right */
+header h1.brand img.appicon { height:2.75rem; margin:0 2px 0 0; }
 header h1.brand .sub { font-size:0.8rem; font-weight:400; color:var(--muted); white-space:nowrap; }
 /* The tag line and the role tag under it, stacked */
 header h1.brand .subcol { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
@@ -290,3 +296,15 @@ dialog::backdrop { background:rgba(15,23,42,.45); }
 .nokeybox { max-width:560px; margin:24px; padding:22px 26px; background:var(--card); border:1px solid var(--line); border-left:5px solid var(--amber); border-radius:6px; color:var(--text); }
 .nokeybox h2 { margin:0 0 10px; font-size:20px; }
 .nokeybox p { margin:8px 0; line-height:1.45; }
+/* The invisible button over the header picture: only there when the picture is shown */
+.tombazoom { display:none; }
+/* Same place and size as the picture; out of the normal flow, so the header does not move */
+header.withtomba .tombazoom { display:block; position:absolute; left:var(--tomba-left); top:0; height:100%; width:var(--tomba-size); padding:0; border:0; background:transparent; box-shadow:none; transform:none; cursor:zoom-in; }
+/* The large view: centred, no frame of its own */
+#tombabig { margin:auto; padding:0; border:0; background:transparent; overflow:hidden; }
+/* The rest of the page is dimmed */
+#tombabig::backdrop { background:rgba(15,23,42,.75); }
+/* The close button is just the picture on white */
+#tombabig button { display:block; padding:0; border:0; background:#fff; box-shadow:none; transform:none; cursor:zoom-out; }
+/* Never larger than its own pixels, always inside the window */
+#tombabig img { display:block; width:auto; height:auto; max-width:95vw; max-height:95vh; }

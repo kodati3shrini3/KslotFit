@@ -38,6 +38,7 @@ func init() {
 	m["Machine check:"] = "Prüfung des Rechners:"
 	// install dialog
 	m["this machine does not meet the minimum requirements. Nothing was installed."] = "dieser Rechner erfüllt die Mindestanforderungen nicht. Es wurde nichts installiert."
+	m["cluster checks are warnings only: start the cluster before you change slots"] = "die Cluster-Prüfungen sind nur Warnungen: starten Sie den Cluster, bevor Sie Slots ändern"
 	// install dialog
 	m["install needs root: start it with sudo. Nothing was installed."] = "Die Installation braucht root: starten Sie sie mit sudo. Es wurde nichts installiert."
 	// install dialog

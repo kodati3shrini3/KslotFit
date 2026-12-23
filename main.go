@@ -46,7 +46,7 @@ func usage() {
 	// Describe the option for work on the page
 	fmt.Println("              --ui-dir FOLDER reads the page files from a folder you own, for work on the page (development)")
 	// Describe the install command
-	fmt.Println("  install     shows the prerequisites, asks you to type install, then creates settings and folders (needs sudo)")
+	fmt.Println("  install     shows the prerequisites, asks you to type install or yes, then creates settings and folders (needs sudo)")
 	// Describe the uninstall command
 	fmt.Println("  uninstall   removes the settings file, the installed program and the icon files; keeps backups and logs (needs sudo and --confirm)")
 	// Describe the apply command

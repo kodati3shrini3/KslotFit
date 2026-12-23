@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/kslotfit-logo.png" alt="KslotFit" width="360"></p>
 
-# KslotFit: GPU slots for K3s pods
+# KslotFit: GPU slots and monitor for LLMs
 
 KslotFit helps you share **one NVIDIA GPU** between several pods on **K3s**, using NVIDIA GPU time-slicing.
 It shows how your GPU memory is used today, helps you plan the slot sizes, changes the number of slots safely, and loads or unloads vLLM models into those slots.

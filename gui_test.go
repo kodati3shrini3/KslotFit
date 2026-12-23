@@ -358,7 +358,7 @@ func get(h http.Handler, path, host string) *httptest.ResponseRecorder {
 	return w
 }
 
-// TestWindowServesItsLogos proves the four logo and icon files are served as PNG pictures, and that nothing else can be asked for under /assets/
+// TestWindowServesItsLogos proves the logo, icon and tombaCat files are served with the right picture type, and that nothing else can be asked for under /assets/
 func TestWindowServesItsLogos(t *testing.T) {
 	// A window on a pretend cluster
 	_, h := newTestServer(t, &fakeCluster{})
@@ -378,6 +378,11 @@ func TestWindowServesItsLogos(t *testing.T) {
 			t.Errorf("%s was served", bad)
 		}
 	}
+	// The tombaCat picture must be there, named as JPEG, and be a JPEG file
+	if w := get(h, "/assets/tombacat.jpg", "127.0.0.1:8762"); w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" || !bytes.HasPrefix(w.Body.Bytes(), []byte("\xff\xd8\xff")) {
+		// Say what came back
+		t.Errorf("tombacat.jpg: code %d, type %q, %d bytes", w.Code, w.Header().Get("Content-Type"), w.Body.Len())
+	}
 	// A request that does not name this machine is refused, like every other address
 	if w := get(h, "/assets/favicon.png", "evil.example.com"); w.Code != http.StatusForbidden {
 		t.Errorf("foreign host got code %d, want 403", w.Code)
@@ -389,7 +394,7 @@ func TestPageNamesKslotFitAndUsesSlots(t *testing.T) {
 	// The page is made of four parts (page, code, style, theme); the words must be found in the whole
 	wholePage := indexHTML + appJS + appCSS + themeJS
 	// The title and the logos the page must carry
-	for _, want := range []string{"<title>KslotFit: GPU slots for K3s pods</title>", `src="/assets/kslotfit-logo.png"`, `src="/assets/kslotfit-icon.png"`, `id="aboutdlg"`, `src="/assets/termgate-logo.png"`, `href="/assets/favicon.png"`, "#aboutbtn", "#c91525", "#f4b400", "#142c55"} {
+	for _, want := range []string{"<title>KslotFit: GPU slots and monitor for LLMs</title>", `src="/assets/kslotfit-logo.png"`, `src="/assets/kslotfit-icon.png"`, `src="/assets/tombacat.jpg"`, `id="aboutdlg"`, `src="/assets/termgate-logo.png"`, `href="/assets/favicon.png"`, "#aboutbtn", "#c91525", "#f4b400", "#142c55"} {
 		// Look for it in the page
 		if !strings.Contains(wholePage, want) {
 			t.Errorf("the page lacks %s", want)

@@ -63,9 +63,9 @@ var langFS embed.FS
 //go:embed help.html
 var helpHTML string
 
-// assetFiles holds the logos shown in the window (KslotFit, the termGate Consulting logo and the tab icon)
+// assetFiles holds the pictures shown in the window (KslotFit, the termGate Consulting logo, the tab icon and the tombaCat picture)
 //
-//go:embed assets/kslotfit-logo.png assets/termgate-logo.png assets/favicon.png assets/kslotfit-icon.png
+//go:embed assets/kslotfit-logo.png assets/termgate-logo.png assets/favicon.png assets/kslotfit-icon.png assets/tombacat.jpg assets/tombacat-large.png
 var assetFiles embed.FS
 
 // applyWord and rollbackWord are the words the user must type in the window
@@ -205,9 +205,9 @@ func (s *server) guard(changing bool, h http.HandlerFunc) http.HandlerFunc {
 }
 
 // assetNames are the only files the window serves besides the page (a fixed list, so no other path can be asked for)
-var assetNames = map[string]bool{"kslotfit-logo.png": true, "termgate-logo.png": true, "favicon.png": true, "kslotfit-icon.png": true}
+var assetNames = map[string]bool{"kslotfit-logo.png": true, "termgate-logo.png": true, "favicon.png": true, "kslotfit-icon.png": true, "tombacat.jpg": true, "tombacat-large.png": true}
 
-// handleAsset serves one of the logo files
+// handleAsset serves one of the picture files
 func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	// The file name is what follows /assets/
 	name := strings.TrimPrefix(r.URL.Path, "/assets/")
@@ -227,8 +227,15 @@ func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
 		// Stop here
 		return
 	}
-	// Say that the answer is a PNG picture
-	w.Header().Set("Content-Type", "image/png")
+	// Most pictures are PNG files
+	kind := "image/png"
+	// The tombaCat picture is a JPEG file
+	if strings.HasSuffix(name, ".jpg") {
+		// Name it as JPEG, because the browser is told not to guess
+		kind = "image/jpeg"
+	}
+	// Say what kind of picture the answer is
+	w.Header().Set("Content-Type", kind)
 	// Let the browser keep the picture for a few minutes (the logos do not change while the window runs)
 	w.Header().Set("Cache-Control", "max-age=300")
 	// The browser must not guess another type
@@ -588,7 +595,7 @@ func (s *server) handleInstall(w http.ResponseWriter, r *http.Request) {
 	// Release at the end
 	defer s.mu.Unlock()
 	// A machine below the minimum requirements is not installed
-	if !checksPass(runPreflight(s.cfg, true)) {
+	if !installChecksPass(runPreflight(s.cfg, true)) {
 		// Answer "conflict"
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "this machine does not meet the minimum requirements; nothing was installed"})
 		// Stop here
