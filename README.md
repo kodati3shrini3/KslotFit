@@ -6,6 +6,17 @@ KslotFit helps you share **one NVIDIA GPU** between several pods on **K3s**, usi
 It shows how your GPU memory is used today, helps you plan the slot sizes, changes the number of slots safely, and loads or unloads vLLM models into those slots.
 It runs as a small window in your browser, on your own machine only.
 
+## In short
+
+| | |
+|---|---|
+| What it does | Shares one NVIDIA GPU between pods on K3s by time-slicing |
+| Runs on | Linux. Tested on ARM64; x86-64 is untested |
+| Get it | The Releases page of this repository, or build from source |
+| Try it safely | `./kslotfit-linux-arm64 preflight` changes nothing |
+| Languages | English, German, French |
+| Status | Early pre-release `0.1.0-pre2` |
+
 ## What the name means
 
 | Part | Meaning |
@@ -37,23 +48,45 @@ If you need strict walls between users, time-slicing is not the right tool.
 | An NVIDIA GPU and enough memory | A memory pool of 32 GiB or more (a setting) |
 | `sudo` | Needed to install and to apply a change |
 | A web browser | The window opens in your browser on this machine |
-| Go 1.22 or newer | Only to build from source. A current supported release (1.26 or newer) is recommended. KslotFit uses only the Go standard library. |
+| Go 1.26 or newer | Only to build from source. KslotFit uses only the Go standard library. |
 
 ## Quick start
 
+### From the Releases page
+
+Download `kslotfit-linux-arm64` (on Intel or AMD machines `kslotfit-linux-amd64`, which is untested), then:
+
 ```bash
-# 1. Build the program from source (needs Go 1.22 or newer)
+# 1. Allow the downloaded file to run
+chmod +x kslotfit-linux-arm64
+
+# 2. Check that this machine can use KslotFit (read-only, changes nothing)
+./kslotfit-linux-arm64 preflight
+
+# 3. Install: choose a language number, then type install or yes (never touches the cluster)
+sudo ./kslotfit-linux-arm64 install
+
+# 4. Open the window in your browser
+sudo kslotfit gui
+```
+
+### From source
+
+```bash
+# 1. Build the program from source (needs Go 1.26 or newer)
 go build -o kslotfit .
 
 # 2. Check that this machine can use KslotFit (read-only, changes nothing)
 ./kslotfit preflight
 
-# 3. Install: shows what it will do, asks you to type install, never touches the cluster
+# 3. Install: choose a language number, then type install or yes (never touches the cluster)
 sudo ./kslotfit install
 
 # 4. Open the window in your browser (shows live numbers; sudo is needed to apply changes)
 sudo kslotfit gui
 ```
+
+Installing works while K3s is stopped: the cluster checks then show as warnings. Start K3s before you change slots.
 
 Then open the address that `kslotfit gui` prints. The **Help** button in the window explains every step with pictures.
 
@@ -104,7 +137,7 @@ The settings file is `/etc/kslotfit/kslotfit.json`. A missing file means "use th
 
 ## Tested on
 
-An NVIDIA GPU with shared memory, running K3s with the NVIDIA GPU Operator. KslotFit is an early version (`0.1.0-dev`). Other setups are untested, so run `kslotfit preflight` and read its checklist first. Kubernetes distributions other than K3s are not tested.
+An NVIDIA GPU with shared memory, running K3s with the NVIDIA GPU Operator. KslotFit is an early version (`0.1.0-pre2`). Other setups are untested, so run `kslotfit preflight` and read its checklist first. Kubernetes distributions other than K3s are not tested.
 
 ## Tests
 
