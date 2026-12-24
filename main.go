@@ -14,7 +14,7 @@ import (
 )
 
 // version is the kslotfit version shown by the version command
-const version = "0.1.0-dev"
+const version = "0.1.0-pre2"   // bug report case: the version a user quotes
 
 // Exit codes agreed in the design
 const (
