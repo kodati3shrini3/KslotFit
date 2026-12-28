@@ -320,8 +320,8 @@
 
   // Starts the watcher that translates what the page adds or changes later (only while a language other than English is shown)
   function watch() {
-    // Already watching
-    if (watcher) return;
+    // The watcher exists (a change from one translated language to another): it was stopped for the change, so connect it again
+    if (watcher) { attach(); return; }
     // The watcher
     watcher = new MutationObserver(function (records) {
       // Stop watching while we write, so that our own writes do not call us again

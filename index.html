@@ -59,74 +59,91 @@
 <nav>
   <button data-tab="perf" class="on">Performance<span class="tip"><b>What:</b> the live picture of the GPU: compute, memory, every slot, the slot budget and the workloads. It only shows; it changes nothing.<br><b>Colour code:</b> <span class="chip mem">MEMORY</span> blue arc, <span class="chip cpu">COMPUTE</span> purple arc. The thin outer ring shows the limits (green, amber, red); the number turns amber or red when the limit is passed.<br><b>Words:</b> workload = what you run; pod = how K3s runs it (one pod per workload).</span></button>
   <button data-tab="settings">Settings<span class="tip"><b>What:</b> the limits KslotFit follows: memory reserve, slot ceiling, green and red zones, names of the cluster parts.<br><b>How:</b> fields are locked; click the red pen to edit one. Saving lists every change with its impact and asks for the word <b>change</b>.</span></button>
-  <button data-tab="apply">Apply<span class="tip"><b>What:</b> the guarded steps to change the number of GPU slots, or to undo the last change.<br><b>Safety:</b> it checks load, memory and disk space, takes a backup first, and rolls back by itself if the check after the change fails. Needs sudo and a typed word.</span></button>
+  <button data-tab="apply">Apply<span class="duedot" id="applydot" role="img" aria-label="Apply needed" hidden></span><span class="tip"><b>What:</b> the guarded steps to change the number of GPU slots, or to undo the last change.<br><b>Safety:</b> it checks load, memory and disk space, takes a backup first, and rolls back by itself if the check after the change fails. Needs sudo and a typed word.</span></button>
 </nav>
 
 <main>
   <!-- Tab 1: performance (read-only, refreshed automatically) -->
   <section id="perf" class="on">
+    <!-- Open or close all sections of this page -->
+    <div class="foldbar"><button class="plain" type="button" data-fold="open" title="Opens every section with a triangle. Changes nothing."><span class="tri" aria-hidden="true">&#9660;</span><span>Expand all</span></button><button class="plain" type="button" data-fold="close" title="Closes every section with a triangle. Changes nothing."><span class="tri" aria-hidden="true">&#9650;</span><span>Collapse all</span></button></div>
     <div id="err" class="msg fail" hidden></div>
-    <h2 title="Source: the GPU driver (nvidia-smi)">GPU (one compute gauge and one memory gauge per GPU)</h2>
+    <h2 data-always title="Source: the GPU driver (nvidia-smi)">GPU (one compute gauge and one memory gauge per GPU)</h2>
     <div class="gauges" id="gpugauges"></div>
     <div class="k8s">
-    <h2 title="Source: the cluster (Kubernetes) for the pods, the GPU driver for compute and memory">Slots (per used slot: GPU compute and memory held)</h2>
+    <h2 data-always title="Source: the cluster (Kubernetes) for the pods, the GPU driver for compute and memory">Slots (per used slot: GPU compute and memory held)</h2>
     <div class="gauges" id="slicegauges"></div>
-    <h2 title="Source: the cluster (Kubernetes) and the GPU driver, combined with your settings">Slots and budget</h2>
-    <div style="color:var(--muted);font-size:0.8rem;margin:-4px 0 8px">Read from 1 to 6: from where you are now to what KslotFit recommends. <span style="color:var(--red)">Red = the settings behind that figure.</span></div>
+    <h2 data-key="budget" title="Source: the cluster (Kubernetes) and the GPU driver, combined with your settings">Slots and budget</h2>
+    <div style="color:var(--muted);font-size:0.8rem;margin:8px 0">Read from 1 to 6: from where you are now to what KslotFit recommends. <span style="color:var(--red)">Red = the settings behind that figure.</span></div>
     <div class="cards" id="cards"></div>
     <!-- Collapsible section: click the title line (twistie) to fold or unfold the calculation -->
-    <details id="calcbox" open>
+    <details id="calcbox" data-key="calcbox">
       <summary>How these numbers are calculated (live)</summary>
       <table id="calc"><thead><tr><th>Step</th><th>Formula</th><th>With today's numbers</th><th>Result</th><th>Why</th></tr></thead><tbody id="calcrows"></tbody></table>
     </details>
     <div id="verdict" class="msg"></div>
     <!-- The slot plan: what each slot is planned for, with the margin -->
-    <details id="planbox" open>
+    <details id="planbox" data-key="planbox">
       <summary id="plansum">Slot plan (live): what each workload gets, with a margin</summary>
       <table id="plan"><thead><tr><th>Slot</th><th>Workload</th><th>Planned size</th><th>Measured now</th><th>Memory held for it</th><th>Result</th><th>Models you can load here</th><th>Action</th></tr></thead><tbody id="planrows"></tbody></table>
       <div id="plannotes" style="margin-top:8px"></div>
       <div style="margin-top:8px"><button id="fillplan" type="button">Fill sizes from running workloads</button> <span id="planmsg" style="color:var(--muted);font-size:0.8rem"></span></div>
     </details>
     <!-- Models: the installed vLLM models with Load vLLM / Unload vLLM (same steps as the Start vLLM and Stop vLLM icons) -->
-    <details id="modelbox" open>
+    <details id="modelbox" data-key="modelbox">
       <summary>Models (vLLM): Load vLLM / Unload vLLM</summary>
       <div id="models"></div>
       <div id="jobline" class="msg"></div>
       <details id="jobdet" hidden><summary>Progress log</summary><pre id="joblog" style="max-height:14rem;overflow:auto;font-size:0.8rem;background:var(--log-bg);color:var(--log-fg);border:1px solid var(--line);padding:6px"></pre></details>
     </details>
     </div>
-    <h2>Memory pool</h2>
+    <h2 data-key="pool">Memory pool</h2>
     <div class="barwrap"><div class="bar" id="bar"></div><div class="mark" id="mgreen"></div><div class="mark" id="mred"></div></div>
     <div class="legend" id="legend"></div>
     <div class="k8s">
-    <h2>GPU workloads (pods)</h2>
+    <h2 data-key="pods">GPU workloads (pods)</h2>
     <table><thead><tr><th>Workload (pod name)</th><th>State</th><th>Slots</th><th>Restarts</th><th>GPU memory</th></tr></thead><tbody id="pods"></tbody></table>
     </div>
     <!-- Monitor mode only: the GPU processes, because there are no pods to list -->
     <div class="monitoronly">
-    <h2>GPU processes (monitor only)</h2>
+    <h2 data-key="procs">GPU processes (monitor only)</h2>
     <table><thead><tr><th>Process id</th><th>Name</th><th>GPU memory</th></tr></thead><tbody id="procs"></tbody></table>
     </div>
-    <h2>Warnings</h2>
+    <h2 data-key="warnings">Warnings<span class="stepbadge bad" id="warncount" hidden></span></h2>
     <div id="warnings"></div>
-    <h2>Change history (log)</h2>
+    <h2 data-key="log">Change history (log)</h2>
     <pre id="log"></pre>
   </section>
 
   <!-- Tab 2: settings (saved to the settings file; needs root) -->
   <section id="settings">
-    <div class="msg info" id="setnote"></div>
-    <!-- Test of the memory alarm sound: plays three beeps and changes nothing -->
-    <div style="margin:8px 0"><button class="plain" id="alarmtest" type="button">Test the alarm sound</button> <span id="alarmtestmsg" class="msg"></span></div>
+    <!-- One line: the settings file at the left, open or close all groups in the middle, the list of which settings need the Apply tab at the right; none of them changes a setting -->
+    <div class="setlane">
+      <div class="msg info" id="setnote"></div>
+      <div class="foldbar"><button class="plain" type="button" data-fold="open" title="Opens every group with a triangle. Changes no setting."><span class="tri" aria-hidden="true">&#9660;</span><span>Expand all</span></button><button class="plain" type="button" data-fold="close" title="Closes every group with a triangle, so only its title shows. Changes no setting."><span class="tri" aria-hidden="true">&#9650;</span><span>Collapse all</span></button></div>
+      <button id="whenapply" type="button" title="Shows which settings change immediately and which need the Apply tab.">When to use Apply</button>
+    </div>
+    <!-- Test of the memory alarm sound: plays three beeps and changes nothing; the page moves this row into the section of the memory alarm -->
+    <div class="setrow" id="alarmtestrow" hidden><div><button class="plain" id="alarmtest" type="button" title="Plays the sound you hear when free memory gets too low while a model loads or unloads. Use it to check that your speakers work.">Test low-memory alarm</button></div><small>Plays 3 beeps. Changes nothing.</small><small id="alarmtestmsg" class="msg"></small></div>
     <form id="setform"></form>
-    <div class="buttons"><span id="setmsg" class="msg"></span><button class="act" id="save" type="button">Save settings</button></div>
+    <!-- Bar that stays at the bottom edge of the window, so that it is seen with any text size and scroll position -->
+    <div class="savebar">
+      <!-- After saving: says whether Apply is needed, with a button that opens the Apply tab -->
+      <div class="duebox" id="applydue" role="status" hidden><span class="msg" id="applyduetext"></span><button class="plain" id="applyduego" type="button" hidden>Go to Apply</button><button class="plain" id="applydueclose" type="button">Close</button></div>
+      <!-- While typing: is Apply needed after saving; then the result of the save, undo of the last save, and save -->
+      <div class="buttons"><span id="savehint" class="msg" role="status"></span><span id="setmsg" class="msg"></span><button class="plain" id="undoset" type="button" hidden>Undo last settings change</button><button class="act" id="save" type="button">Save settings</button></div>
+    </div>
   </section>
 
   <!-- Tab 3: apply: follow the steps from top to bottom (changes the cluster; needs root and typed words) -->
   <section id="apply">
     <div class="msg info" id="applynote"></div>
+    <!-- Only after a save: for a person who does not want to apply; puts the settings back and never touches the cluster -->
+    <div class="duebox" id="undosetbox" role="status" hidden><span class="msg info" id="undosettext"></span><button class="plain" id="undosetapply" type="button">Undo last settings change</button></div>
+    <!-- Open or close all sections of this page -->
+    <div class="foldbar"><button class="plain" type="button" data-fold="open" title="Opens every step with a triangle. Applies nothing."><span class="tri" aria-hidden="true">&#9660;</span><span>Expand all</span></button><button class="plain" type="button" data-fold="close" title="Closes every step with a triangle. Applies nothing."><span class="tri" aria-hidden="true">&#9650;</span><span>Collapse all</span></button></div>
     <!-- Step 1: read the risks -->
-    <h2>Step 1 of 5 &middot; Read the risks</h2>
+    <h2 data-always>Step 1 of 5 &middot; Read the risks</h2>
     <div class="msg warn">A change restarts the NVIDIA device plugin. Use a maintenance window.</div>
     <div class="msg warn">There is no memory or fault isolation between slots.</div>
     <div class="msg warn">More slots do not give more compute.</div>
@@ -165,6 +182,25 @@
     </div>
   </section>
 </main>
+
+<!-- When to use Apply: a small table that answers the question, then the settings by their tag (filled by the page from the real settings) -->
+<dialog id="whendlg" aria-label="When to use Apply">
+  <table id="whentable">
+    <thead><tr><th>What do you want to do?</th><th>Use the Apply tab?</th><th>What to do</th></tr></thead>
+    <tbody>
+      <tr><td>Have more slots</td><td><span class="setpill need">Yes</span></td><td>Save, then go to Apply</td></tr>
+      <tr><td>Have fewer slots</td><td><span class="setpill need">Yes</span></td><td>Save, then go to Apply</td></tr>
+      <tr><td>Change a slot size or margin, and the number of slots stays the same</td><td><span class="setpill now">No</span></td><td>Just save</td></tr>
+      <tr><td>Change anything else, for example the alarm, names or waiting times</td><td><span class="setpill now">No</span></td><td>Just save</td></tr>
+      <tr><td>Change a setting marked Locked here</td><td><span class="setpill now">No</span></td><td>Change it in the settings file, then start KslotFit again</td></tr>
+    </tbody>
+  </table>
+  <div class="msg info">Not sure? Type the new value: KslotFit tells you beside Save settings whether you need Apply.</div>
+  <!-- What the tags beside the settings mean -->
+  <h2>What the tag beside a setting means</h2>
+  <div id="whenlist"></div>
+  <div class="buttons"><button class="act" id="whenclose" type="button">Close</button></div>
+</dialog>
 
 <!-- Install dialog: prerequisites, machine check, typed word, OK and Cancel -->
 <dialog id="dlg">

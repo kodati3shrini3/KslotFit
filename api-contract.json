@@ -6,6 +6,7 @@
     {"path": "/api/state", "method": "GET", "changes": false, "answer": ["version", "apiVersion", "root", "permissions", "programsStarted", "installed", "configPath", "config", "error", "state", "budget", "warnings", "backup", "load", "backupInfo", "proof", "monitor", "models", "modelsErr", "job", "alarm", "source"]},
     {"path": "/api/compute", "method": "GET", "changes": false},
     {"path": "/api/plan", "method": "GET", "changes": false},
+    {"path": "/api/advice", "method": "GET", "changes": false},
     {"path": "/api/install-info", "method": "GET", "changes": false},
     {"path": "/api/log", "method": "GET", "changes": false},
     {"path": "/api/model-check", "method": "GET", "changes": false},

@@ -1487,6 +1487,7 @@ func (s *server) apiRoutes() []apiRoute {
 		{"/api/state", false, s.handleState},              // current picture
 		{"/api/compute", false, s.handleCompute},          // share of GPU time per workload
 		{"/api/plan", false, s.handlePlan},                // the plan for typed sizes
+		{"/api/advice", false, s.handleAdvice},            // would typed values change the number of slots
 		{"/api/install-info", false, s.handleInstallInfo}, // prerequisites and machine check
 		{"/api/log", false, s.handleLog},                  // change history
 		{"/api/model-check", false, s.handleModelCheck},   // checks before a load or unload

@@ -30,7 +30,7 @@ html.large { font-size:18.6px; }
 .seg.flags button.on svg.flag { box-shadow:0 0 0 1.5px #fff; }
 /* The collapsible calculation section: its title line looks like the other headings */
 details > summary { font-size:1rem; font-weight:700; margin:18px 0 8px; cursor:pointer; }
-#calcbox > summary { padding:7px 12px; background:var(--band); border-left:2px solid var(--ctl); border-radius:4px; }
+#calcbox > summary, #planbox > summary, #modelbox > summary { padding:7px 12px; background:var(--band); border-left:2px solid var(--ctl); border-radius:4px; }
 /* Basic page look */
 body { margin:0; font:1rem/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
 /* Top bar with name and status */
@@ -69,12 +69,12 @@ header h1.brand .subcol { display:flex; flex-direction:column; align-items:flex-
 #aboutbtn:focus-visible { outline:3px solid #142c55; outline-offset:2px; }
 #aboutbtn:active { transform:translateY(1px); box-shadow:none; }
 /* Help button: amber with a navy round question mark; it mirrors About (navy with an amber "i"), and flips colours on hover */
-#helpbtn { position:relative; margin-left:0; white-space:nowrap; padding:0 14px 0 32px; border:1px solid #c99400; border-radius:6px; background:#f4b400; color:#142c55; font-weight:700; letter-spacing:0.02em; cursor:pointer; transition:transform .15s, box-shadow .15s, background .15s, color .15s; }
-#helpbtn::before { content:"?"; position:absolute; left:7px; top:50%; transform:translateY(-50%); width:1.35em; height:1.35em; border-radius:50%; background:#142c55; color:#f4b400; font:800 1em/1.35em Georgia, serif; text-align:center; transition:background .15s, color .15s; }
-#helpbtn:hover, #helpbtn:focus-visible { background:#142c55; border-color:#142c55; color:#fff; transform:translateY(-1px); box-shadow:0 4px 10px rgba(20,44,85,.35); }
-#helpbtn:hover::before, #helpbtn:focus-visible::before { background:#f4b400; color:#142c55; }
-#helpbtn:focus-visible { outline:3px solid #142c55; outline-offset:2px; }
-#helpbtn:active { transform:translateY(1px); box-shadow:none; }
+#helpbtn, #whenapply { position:relative; margin-left:0; white-space:nowrap; padding:0 14px 0 32px; border:1px solid #c99400; border-radius:6px; background:#f4b400; color:#142c55; font-weight:700; letter-spacing:0.02em; cursor:pointer; transition:transform .15s, box-shadow .15s, background .15s, color .15s; }
+#helpbtn::before, #whenapply::before { content:"?"; position:absolute; left:7px; top:50%; transform:translateY(-50%); width:1.35em; height:1.35em; border-radius:50%; background:#142c55; color:#f4b400; font:800 1em/1.35em Georgia, serif; text-align:center; transition:background .15s, color .15s; }
+#helpbtn:hover, #helpbtn:focus-visible, #whenapply:hover, #whenapply:focus-visible { background:#142c55; border-color:#142c55; color:#fff; transform:translateY(-1px); box-shadow:0 4px 10px rgba(20,44,85,.35); }
+#helpbtn:hover::before, #helpbtn:focus-visible::before, #whenapply:hover::before, #whenapply:focus-visible::before { background:#f4b400; color:#142c55; }
+#helpbtn:focus-visible, #whenapply:focus-visible { outline:3px solid #142c55; outline-offset:2px; }
+#helpbtn:active, #whenapply:active { transform:translateY(1px); box-shadow:none; }
 /* Close KslotFit: a small solid red square (the red of the logo) with a white power symbol; it has the same height as the other controls. The words stay for screen readers and in the tooltip */
 #quitbtn { position:relative; margin-left:0; padding:0; width:2.12rem; min-width:0; border:1px solid #a30f1d; border-radius:6px; background:#c91525; color:#fff; cursor:pointer; transition:transform .15s, box-shadow .15s, background .15s; }
 #quitbtn svg { width:1.15rem; height:1.15rem; display:block; fill:none; stroke:#fff; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
@@ -83,7 +83,7 @@ header h1.brand .subcol { display:flex; flex-direction:column; align-items:flex-
 #quitbtn:focus-visible { outline:3px solid #c91525; outline-offset:2px; }
 #quitbtn:active { transform:translateY(1px); box-shadow:none; }
 /* The four controls on the right (M/L, Close KslotFit, Help, About) share one height, the height of the M / L switch (2.12 rem, so it grows with the text size) */
-#quitbtn, #helpbtn, #aboutbtn { box-sizing:border-box; height:2.12rem; display:inline-flex; align-items:center; justify-content:center; padding-top:0; padding-bottom:0; line-height:1; }
+#quitbtn, #helpbtn, #aboutbtn, #whenapply { box-sizing:border-box; height:2.12rem; display:inline-flex; align-items:center; justify-content:center; padding-top:0; padding-bottom:0; line-height:1; }
 /* In the dark theme the logo of the maker (dark letters) sits on a light plate */
 html[data-theme="dark"] #aboutdlg img[src*="termgate"] { background:#fff; border-radius:6px; padding:6px; }
 /* Small status labels */
@@ -97,6 +97,72 @@ nav button.on { background:var(--card); color:var(--text); font-weight:700; bord
 nav button { position:relative; }
 nav button .tip { display:none; position:absolute; left:0; top:calc(100% + 6px); z-index:40; width:24rem; padding:8px 10px; border-radius:6px; background:#2d3748; color:#fff; font-size:0.8rem; font-weight:400; line-height:1.45; text-align:left; white-space:normal; box-shadow:0 4px 14px rgba(0,0,0,.3); }
 nav button:hover .tip, nav button:focus-visible .tip { display:block; }
+/* Expand all and Collapse all: small buttons at the right, above the sections of a page */
+.foldbar { display:flex; justify-content:flex-end; gap:8px; margin:0 0 8px; }
+/* Smaller than the other buttons, because they only change the view */
+.foldbar button.plain { padding:3px 12px; font-size:0.8rem; }
+/* The triangle in front of Expand all and Collapse all, like the one of the section headings */
+.foldbar .tri { margin-right:6px; font-size:0.7em; }
+/* Settings, first line: settings file at the left, Expand all and Collapse all in the middle, When to use Apply (yellow like Help) at the right */
+.setlane { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px 12px; margin:0 0 12px; }
+/* No extra room inside the line; a long path may break */
+.setlane .foldbar, .setlane .msg { margin:0; overflow-wrap:anywhere; }
+/* The yellow button stands at the right end */
+.setlane #whenapply { justify-self:end; }
+/* A narrow window: the text on a line of its own, the buttons below it */
+@media (max-width:46rem) { .setlane { grid-template-columns:1fr auto; } .setlane .msg { grid-column:1 / -1; } .setlane .foldbar { justify-content:flex-start; } }
+/* Apply: room above the buttons, below the three boxes */
+#apply > .foldbar { margin:12px 0 0; }
+/* A heading that folds its section: the band is the line to click, the triangle stands inside the band */
+details.fold { margin:14px 0 10px; }
+/* The line to click carries no space of its own */
+details.fold > summary { margin:0; padding:7px 12px; background:var(--band); border-left:2px solid var(--ctl); border-radius:4px; }
+/* The heading inside the line: only its text, the band comes from the line */
+section details.fold > summary h2 { display:inline; margin:0; padding:0; background:none; border:none; }
+/* A heading that always stays open, right below the buttons: no extra room above it */
+#perf > .foldbar + h2, #apply > .foldbar + h2 { margin-top:8px; }
+/* The Slots heading stands first in its group, so it needs its own room above it */
+#perf .k8s > h2[data-always] { margin-top:14px; }
+/* Room between the line and the content */
+details.fold > summary + * { margin-top:8px; }
+/* The label in front of the description of a setting: how its change starts to work */
+.setpill { display:inline-block; margin-right:6px; padding:0 7px; border:1px solid var(--grey); border-radius:9px; color:var(--muted); font-size:0.7rem; font-weight:700; white-space:nowrap; }
+/* Green: immediate change */
+.setpill.now { border-color:var(--green); color:var(--good-text); }
+/* Orange: need to Apply */
+.setpill.need { border-color:var(--amber); color:var(--warn-text); }
+/* The answer while typing stands left of the buttons and may use the free room */
+#savehint { flex:1 1 16rem; margin:0; }
+/* No room for it while it is empty */
+#savehint:empty { display:none; }
+/* The table that says when to use Apply: every line has the same height rules as the other tables, the answer never wraps */
+#whentable { width:100%; border-collapse:collapse; margin:0 0 8px; }
+#whentable th, #whentable td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); }
+#whentable th { color:var(--muted); font-size:0.867rem; }
+/* The groups below the table: one per tag, with its meaning and the settings that carry it */
+.wgroup { margin:8px 0; padding:8px 12px; border:1px solid var(--line); border-radius:6px; }
+/* The small heading between table and groups */
+#whendlg h2 { font-size:1rem; margin:16px 0 6px; }
+/* One name of a setting in the list */
+.wgroup code { display:inline-block; margin:4px 6px 0 0; padding:1px 7px; border-radius:4px; background:var(--soft); border:1px solid var(--line); font-size:0.8rem; }
+/* A small window must be able to scroll the list */
+#whendlg { max-width:760px; max-height:88vh; overflow:auto; }
+/* Small amber dot on the Apply tab: saved settings still wait for Apply */
+.duedot { display:inline-block; width:0.55rem; height:0.55rem; margin-left:6px; border-radius:50%; background:var(--amber); vertical-align:middle; }
+/* The line above Save settings that says whether Apply is needed: text on the left, button next to it */
+.duebox { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0; padding:8px 12px; border:2px solid var(--notice-line); border-radius:6px; background:var(--notice-bg); }
+/* The reminder waits for the person: red border that blinks slowly three times and then stays red */
+.duebox.look { border-color:var(--red); animation:dueblink 1.2s ease-in-out 3; }
+/* One blink: the red border and a soft red glow fade out and come back */
+@keyframes dueblink { 0%, 100% { border-color:var(--red); box-shadow:0 0 0 4px color-mix(in srgb, var(--red) 30%, transparent); } 50% { border-color:var(--notice-line); box-shadow:none; } }
+/* A person who asked the computer for less movement gets the red border without blinking */
+@media (prefers-reduced-motion: reduce) { .duebox.look { animation:none; } }
+/* The bar with the reminder and the save button: stays at the bottom edge of the window while the settings are scrolled */
+.savebar { position:sticky; bottom:0; z-index:30; margin:12px -16px -16px; padding:10px 16px 12px; background:var(--card); border-top:1px solid var(--line); border-radius:0 0 6px 6px; }
+/* The buttons of the bar: wrap when the window is narrow, and no extra space above when they stand alone */
+.savebar .buttons { flex-wrap:wrap; align-items:center; margin-top:0; }
+/* Space between the reminder and the buttons */
+.savebar .duebox:not([hidden]) + .buttons { margin-top:10px; }
 /* Page body and cards */
 main { padding:0 20px 30px; }
 section { display:none; background:var(--card); border:1px solid var(--line); padding:16px; border-radius:0 6px 6px 6px; }
@@ -126,6 +192,8 @@ section h2:first-child { margin-top:0; }
 .notice.plain b { font-weight:700; }
 .notice.plain .chip { margin:0 2px; }
 .notice p + p { margin-top:1.4em; }
+/* The short parts of a plain notice stand closer together */
+.notice.plain p + p { margin-top:0.6em; }
 .chip { display:inline-block; margin-left:6px; padding:0 6px; border-radius:9px; font-size:0.667rem; font-weight:700; letter-spacing:0.04em; color:#fff; vertical-align:middle; }
 .chip.mem { background:var(--mem-d); }
 .chip.cpu { background:var(--cpu-d); }

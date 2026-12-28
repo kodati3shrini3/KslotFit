@@ -242,10 +242,32 @@ $("themeLight").onclick = () => { remember("kslotfit.theme", "light"); setTheme(
 $("themeDark").onclick = () => { remember("kslotfit.theme", "dark"); setTheme("dark"); };
 // Show the theme that the head script chose
 setTheme(document.documentElement.dataset.theme);
-// Fold the calculation section the way it was left last time
-if (recall("kslotfit.calc") === "closed") $("calcbox").open = false;
-// Remember whether the calculation section is folded
-$("calcbox").ontoggle = () => remember("kslotfit.calc", $("calcbox").open ? "open" : "closed");
+// Make every headed part of Performance and Apply a section that folds, except the ones marked data-always, which always stay open: the heading becomes the line to click, everything up to the next heading its content (the steps of Apply start open)
+document.querySelectorAll("#perf h2:not([data-always]), #apply h2:not([data-always])").forEach(h => {
+  // The section, open at the start; the block below closes the details of Performance
+  const d = el("details", "fold"), s = el("summary"); d.open = true;
+  // Everything after the heading up to the next heading, the next folding part or the next group of parts
+  const parts = []; for (let n = h.nextElementSibling; n && !n.matches("h2, details, .k8s, .monitoronly"); n = n.nextElementSibling) parts.push(n);
+  // Put the section in the place of the heading and move heading and content into it
+  h.before(d); s.append(h); d.append(s, ...parts); if (h.dataset.key) d.dataset.key = h.dataset.key;
+});
+// Performance shows the gauges and slots first: the other sections start closed, except the warnings and, without a cluster, the list of GPU processes
+const OPEN_AT_START = ["warnings", "procs"];
+// What this person opened or closed on Performance, by section (true is open); remembered in this browser
+let foldState = {};
+// Read it back; anything unreadable means nothing was chosen yet
+try { foldState = JSON.parse(recall("kslotfit.folds") || "{}") || {}; } catch (e) { foldState = {}; }
+// Set every section the way it was left, or the way it starts
+document.querySelectorAll("#perf details[data-key]").forEach(d => {
+  // Open or closed for this section
+  const k = d.dataset.key, wanted = () => k in foldState ? foldState[k] === true : OPEN_AT_START.includes(k); d.open = wanted();
+  // Remember a change made by the person; a section that the page opened by itself is not a choice
+  d.addEventListener("toggle", () => { if (d.dataset.auto) { delete d.dataset.auto; return; } if (d.open !== wanted()) { foldState[k] = d.open; remember("kslotfit.folds", JSON.stringify(foldState)); } });
+});
+// Open a section for now, without remembering it as a choice of the person
+function openForNow(d) { if (!d.open) { d.dataset.auto = "1"; d.open = true; } }
+// Expand all and Collapse all work on every section of their own page
+document.querySelectorAll("[data-fold]").forEach(b => b.onclick = () => b.closest("section").querySelectorAll("details").forEach(d => { d.open = b.dataset.fold === "open"; }));
 
 // Switch between the three tabs
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
@@ -329,8 +351,14 @@ function drawGauges(a) {
   });
   // One memory gauge with the zone ring (this is the figure that decides the split)
   gg.append(gauge("Memory in use", b.UsedPercent, Math.round(b.UsedPercent) + " %", gib(b.UsedGiB) + " of " + gib(s.PoolGiB) + " (" + s.MemSource + ")", c.greenPercent, c.redPercent, "mem"));
-  // The notice right next to the memory gauge: how time-slicing shares the GPU and what KslotFit is for
-  const note = el("div", "notice"); note.append(el("p", "", "KslotFit is designed for managing Kubernetes (K3s) GPU workloads."), el("p", "", "Time-slicing gives an equal share of GPU time to all GPU processes across all pods. There is no fixed share per slot, and more slots do not give more compute.")); gg.append(note);
+  // The notice right next to the memory gauge: what KslotFit does, how the GPU time is shared, and who else uses the memory
+  const note = el("div", "notice plain"), part = (label, text) => { const p = el("p"); p.append(el("b", "", label), " ", el("span", "", text)); return p; };
+  // Shared memory: every program counts. A GPU with its own memory: only programs on the GPU count
+  const others = s.MemSource === "unified" ? "other programs, such as Docker containers, use the same memory. The more they use, the less room there is for models. KslotFit counts this memory but does not control it." : "other programs that use the GPU take GPU memory too. The more they use, the less room there is for models. KslotFit counts this memory but does not control it.";
+  // Three short parts
+  const what = el("p"); what.append(el("b", "", "KslotFit plans and sets GPU slots for Kubernetes."));
+  // Put them into the notice
+  note.append(what, part("GPU time:", "shared equally between all GPU processes. A slot has no fixed share, and more slots do not give more compute."), part("Memory:", others)); gg.append(note);
   // Build the list of slots from the boxes, in box order, so that a box keeps its place and number whatever runs
   const sinfo = slotInfo(a), pods = (s.Pods || []).filter(p => p.Phase === "Running" || p.Phase === "Pending"), used = new Set();
   // One entry per box; a running box takes its pod
@@ -685,6 +713,8 @@ function fitText(si) {
   const t = el("span"); si.fits.forEach((m, i) => { const best = si.best.includes(m), x = el(best ? "b" : "span", "", mname(m) + " needs " + n1(m.needGiB) + " GiB (" + m.setting.toFixed(2) + "): " + (best ? "closest match" : "fits, slot is larger")); if (!best) x.style.color = "var(--muted)"; t.append(i ? el("br") : "", x); });
   return t;
 }
+// The load or unload whose section was opened already
+let jobShown = "";
 // The models card: one line per installed model, and the progress of the newest job
 function drawModels(a) {
   const box = $("models"); box.replaceChildren();
@@ -700,6 +730,8 @@ function drawModels(a) {
   }
   // The newest job: one line while it runs, and the log to unfold
   const j = a.job, jl = $("jobline"), jd = $("jobdet");
+  // A new load or unload is running: open the section once, so that progress and problems are seen (it can be closed again)
+  if (j && j.state === "running" && jobShown !== j.action + j.model + j.started) { jobShown = j.action + j.model + j.started; openForNow($("modelbox")); }
   if (!j) { jl.textContent = ""; jl.className = "msg"; jd.hidden = true; return; }
   const word = j.action === "load" ? (j.forced ? "Force loading" : "Loading") : "Unloading", last1 = j.lines.length ? j.lines[j.lines.length - 1] : "";
   jl.className = "msg " + (j.state === "running" ? "info" : j.state === "done" ? "pass" : "fail");
@@ -955,16 +987,50 @@ function drawPerf(a) {
   Object.keys(history).forEach(i => { const h = history[i]; if (h.length >= 6 && h.slice(-6).every(v => v >= c.redPercent)) w.append(el("div", "msg warn", "GPU " + i + " compute has stayed in the red zone (" + c.redPercent + "% or more)")); });
   // One line per warning with the red symbol
   (a.warnings || []).forEach(t => w.append(el("div", "msg warn", t)));
+  // The number of warnings stands in the heading, so that it is seen even when the person closed the section
+  $("warncount").hidden = !w.children.length; $("warncount").textContent = String(w.children.length);
   // Say so when there is none
   if (!w.children.length) w.append(el("div", "msg pass", "no warnings"));
 }
 
 // Build the settings form once from the settings in the picture
 // The settings that only the settings file may change (the same list as the program checks when saving)
-const FILE_ONLY = ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath", "vllmLockFile"];
+const FILE_ONLY = ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath", "vllmLockFile", "language"];
+// Open the list that says which settings need Apply; it is made from the real settings, so a new setting can never be missing
+$("whenapply").onclick = () => {
+  // Nothing was read yet
+  if (!last || !last.config) return;
+  // The names of all settings; the ones that are neither slot settings nor locked change immediately
+  const all = Object.keys(last.config), rest = all.filter(k => !SLOT_KEYS.includes(k) && !FILE_ONLY.includes(k));
+  // One group per tag: the tags with their look, what they mean, the settings
+  const groups = [
+    [[["Type to check", ""]], "Type a new value. The tag then changes to Need to Apply or to Immediate change.", SLOT_KEYS],
+    [[["Immediate change", "now"]], "Just save. The new value works at once.", rest],
+    [[["Locked here", ""]], "Only the administrator can change them, in the settings file. Then start KslotFit again.", FILE_ONLY]
+  ];
+  // Fill the list
+  $("whenlist").replaceChildren(...groups.map(([tags, text, keys]) => {
+    // The tags as they look in the page, then the meaning
+    const g = el("div", "wgroup"), line = el("div"); tags.forEach(([t, cls]) => line.append(el("span", "setpill " + cls, t))); line.append(el("span", "", text)); g.append(line);
+    // The names; the tooltip says what the setting does
+    keys.filter(k => all.includes(k)).forEach(k => { const c = el("code", "", k); c.title = HELP[k] || ""; g.append(c); }); return g;
+  }));
+  // Show it from the top (the browser would jump to the Close button of a long list)
+  $("whendlg").showModal(); $("whendlg").scrollTop = 0;
+};
+// The row that tests the low-memory alarm; the page moves it into the section of that alarm each time the form is built
+const alarmRow = $("alarmtestrow");
+// For each slot setting: how to set its label and the sentence in its tooltip
+const slotLabels = {};
+// The sentence of a slot setting before a value is typed
+const TYPE_FIRST = "Type a new value: the label shows whether you need the Apply tab.";
+// Close the list
+$("whenclose").onclick = () => $("whendlg").close();
 function buildForm(a) {
   // Take the form
-  const f = $("setform"); f.replaceChildren();
+  const f = $("setform"), testRow = alarmRow;
+  // Which sections were open before (null the first time), so that a save does not fold or unfold anything
+  const wasOpen = f.children.length ? [...f.children].map(d => d.open) : null; f.replaceChildren();
   // The values on file: the change dialog compares against these
   baseline = JSON.parse(JSON.stringify(a.config));
   // The rows are collected first and then placed into their sections
@@ -990,10 +1056,16 @@ function buildForm(a) {
     const mark = () => row.classList.toggle("edited", !same(valueOf(inp), baseline[k] === null && inp.dataset.list ? [] : baseline[k]));
     inp.oninput = mark; inp.onchange = mark;
     // Put name, input with pen and the short description into the row
-    // Programs and places that the administrator login uses cannot be changed from this page: no pen, and a plain note where to change them
-    if (FILE_ONLY.includes(k)) { cell.append(inp); const lk = el("small", "", HELP[k] || ""); lk.append(document.createElement("br"), document.createTextNode("Locked here: change it in the settings file as administrator, then start KslotFit again.")); row.append(name, cell, lk); rows[k] = row; return; }
-    // The other settings get the pen and the short description
-    cell.append(inp, pen); row.append(name, cell, el("small", "", HELP[k] || "")); rows[k] = row;
+    // The description starts with the label: locked here, immediate change, or (for a slot setting) the answer for the value being typed
+    const about = el("small"), pill = el("span", "setpill"), word = HELP[k] || "", say = (label, cls, text) => { pill.hidden = !label; pill.textContent = label; pill.className = "setpill " + cls; pill.title = text; where.textContent = text; };
+    // The tooltip of the setting says the same in a sentence
+    const where = el("span"); tip.append(el("br"), el("b", "", "To use it:"), " ", where); about.append(pill, document.createTextNode(word));
+    // Programs and places that the administrator login uses cannot be changed from this page: no pen
+    if (FILE_ONLY.includes(k)) { say("Locked here", "", "Change it in the settings file as administrator, then start KslotFit again."); cell.append(inp); row.append(name, cell, about); rows[k] = row; return; }
+    // A slot setting asks to type a value, because the answer depends on it; every other setting changes immediately
+    if (SLOT_KEYS.includes(k)) { slotLabels[k] = say; say("Type to check", "", TYPE_FIRST); } else say("Immediate change", "now", "The change is made immediately on save.");
+    // The other settings get the pen and the description
+    cell.append(inp, pen); row.append(name, cell, about); rows[k] = row;
     // The sizes get a live helper: it shows the memory left after each size while the user types
     if (k === "plannedGiB") { attachPlanHelper(row, inp, pen); attachPlanGrid(row, inp, pen); }
   });
@@ -1004,7 +1076,7 @@ function buildForm(a) {
     ["Safety checks before a change", ["requireRollbackProof", "idleUtilPercent", "loadSampleSeconds", "minFreeDiskMiB", "verifyLabel"]],
     ["Waiting and timeouts", ["settleSeconds", "commandTimeoutSeconds", "rolloutTimeoutSeconds", "refreshSeconds"]],
     ["Where things are in Kubernetes", ["namespace", "configMapName", "configMapKey", "daemonSetName", "resourceName"]],
-    ["Force load and memory alarm", ["allowForceLoad", "forceOverheadPercent", "alarmSound", "alarmFloorGiB"]],
+    ["Force load and low-memory alarm (with sound test)", ["allowForceLoad", "forceOverheadPercent", "alarmSound", "alarmFloorGiB"]],
     ["Names shown in the window", ["aliases"]],
     ["Window, backups, log and tools", ["listenAddress", "backupDir", "logFile", "kubectlPath", "nvidiaSmiPath"]],
     ["vLLM models", ["vllmSelector", "vllmLockFile", "modelStartSeconds", "modelStopSeconds"]],
@@ -1012,10 +1084,12 @@ function buildForm(a) {
   ];
   // Settings that no section names
   const named = groups.flatMap(g => g[1]), other = Object.keys(rows).filter(k => !named.includes(k)); if (other.length) groups.push(["Other", other]);
-  // One collapsible section per group; the first one starts open
-  groups.forEach(([title, keys], n) => { const d = el("details"); d.open = n === 0; d.append(el("summary", "", title + " \u00b7 " + keys.filter(k => rows[k]).length + " settings")); keys.filter(k => rows[k]).forEach(k => d.append(rows[k])); f.append(d); });
+  // The first group (how many slots) always stays open: a plain heading; every other group is a section that folds and starts closed
+  groups.forEach(([title, keys], n) => { const d = el(n === 0 ? "div" : "details"); if (n > 0) d.open = wasOpen ? !!wasOpen[n] : false; d.append(el(n === 0 ? "h2" : "summary", "", title + " \u00b7 " + keys.filter(k => rows[k]).length + " settings")); keys.filter(k => rows[k]).forEach(k => d.append(rows[k])); if (keys.includes("alarmFloorGiB")) { testRow.hidden = false; d.append(testRow); } f.append(d); });
   // The form is built
   formBuilt = true;
+  // Nothing is changed yet, so there is nothing to save
+  checkSave();
 }
 
 // Live helper under plannedGiB: asks the program for the plan of the typed sizes and shows the memory left after each one
@@ -1116,8 +1190,10 @@ function drawPlanHelp(help, a) {
   const b = a.budget, rows = b.Plan || [];
   // The room the layout is planned in: what is free plus what the running workloads hold
   const room = b.FreeGiB + rows.filter(r => r.Kind === "running").reduce((x, r) => x + r.MeasuredGiB, 0);
+  // The margin comes from the settings of the last picture, because the answer of a what-if plan holds no settings
+  const margin = last && last.config ? last.config.marginGiB : 0;
   // Two plain sentences on how to read the table
-  help.replaceChildren(el("div", "", "This is a what-if plan, not what is used now. Every slot reserves its size plus a " + n1(a.config.marginGiB) + " GiB margin, loaded or not, so you can see whether all slots can be full at the same time. Room left = what remains after reserving this slot and the ones above it. The last slot is the rest: whatever is left after all the others."));
+  help.replaceChildren(el("div", "", "This is a what-if plan, not what is used now. Every slot reserves its size plus a " + n1(margin) + " GiB margin, loaded or not, so you can see whether all slots can be full at the same time. Room left = what remains after reserving this slot and the ones above it. The last slot is the rest: whatever is left after all the others."));
   // Table: slot, size, memory it takes, room left, result
   const t = el("table"); t.innerHTML = "<tr><th>Slot</th><th>Size</th><th>Reserved (size + margin)</th><th>Room left after reserving</th><th>Result</th></tr>";
   // The first line is the room itself, so that the subtraction can be followed
@@ -1226,7 +1302,7 @@ function drawState(a) {
   // Explain the settings tab
   $("setnote").textContent = "Settings file: " + a.configPath + (a.root ? "" : ". Saving needs the administrator mode: open the KslotFit icon again and choose administrator.");
   // Saving needs root
-  $("save").disabled = !allowed(a, "saveSettings");
+  checkSave();
   // Explain the apply tab
   // Without root or install a short text; otherwise the three boxes
   const an = $("applynote"); if (a.monitor) { an.className = "msg info"; an.textContent = "Monitor only: Kubernetes is not reachable, so nothing can be applied or undone here."; } else if (!a.root || !a.installed) { an.className = "msg info"; an.textContent = !a.root ? "View only: open the KslotFit icon again and choose administrator to apply a change." : "Install KslotFit first (button 'Show install dialog' at the top)."; } else { an.className = ""; an.replaceChildren(slotBoxes(a)); }
@@ -1380,7 +1456,7 @@ async function refreshOnce() {
   // Ask for the current picture
   try { last = await api("/api/state"); } catch (e) { $("err").hidden = false; $("err").textContent = (last && last.job && last.job.closing) ? "KslotFit has closed as you asked. You can close this browser tab. To start it again use the desktop icon, or run: sudo kslotfit gui" : "KslotFit is not answering (was it stopped?)"; return; }
   // Draw the tabs
-  drawPerf(last); drawState(last); drawModels(last); drawAlarm(last); if (planGridRedraw) planGridRedraw(last);
+  drawPerf(last); drawState(last); drawModels(last); drawAlarm(last); drawApplyDue(last); drawUndo(last); if (planGridRedraw) planGridRedraw(last);
   // Build the settings form the first time
   if (!formBuilt) buildForm(last);
   // Read and show the change history, only while the Performance tab is in view
@@ -1405,10 +1481,119 @@ function planRefresh() {
   refreshTimer = setTimeout(async () => { await refresh(); planRefresh(); }, 1000 * (document.hidden ? HIDDEN_REFRESH_SECONDS : normal));
 }
 
+// The settings that decide how many slots KslotFit advises; only a change of one of these can make Apply necessary
+const SLOT_KEYS = ["slotCeiling", "plannedGiB", "marginGiB", "hardMaxSlots", "perPodGiB", "reserveGiB", "heldBackGiB", "greenPercent", "memorySource"];
+// True while more slots are advised because of a saved change and Apply was not done yet; remembered in this browser, so a reload does not lose it
+let applyDue = recall("kslotfit.applywait") === "yes";
+// True when the person closed the box of this reminder: the box stays away, the dot on the Apply tab stays
+let dueClosed = recall("kslotfit.applyclosed") === "yes";
+// A calm note that is only shown until it is closed or Settings is left: "same" (in use now, Apply plays no part), "optional" (fewer slots advised), "fine" (numbers match) or "" (none)
+let dueNote = "";
+// Right after a save that changed a slot setting: the advice before that save, to see whether the save changed it; null when nothing is to be compared
+let savedFrom = null;
+// What the line shows now, so that an unchanged line is not written (and read aloud) again at every refresh
+let dueShown = "";
+// Switch the reminder on or off and remember it; a new reminder is always shown, even when an older one was closed
+function setApplyDue(on) { applyDue = on; setDueClosed(false); remember("kslotfit.applywait", on ? "yes" : "no"); }
+// Remember whether the person closed the box
+function setDueClosed(on) { dueClosed = on; remember("kslotfit.applyclosed", on ? "yes" : "no"); }
+// Show whether Apply is needed: the line above Save settings and the dot on the Apply tab (it only tells, it never changes the cluster)
+function drawApplyDue(a) {
+  // Only a person who may apply needs the reminder, and only an installed KslotFit can apply
+  const can = allowed(a, "apply") && a.installed, box = $("applydue"), text = $("applyduetext"), go = $("applyduego");
+  // The cluster can be compared only when it was read
+  const known = !a.error && !a.monitor, advice = known ? a.budget.Proposed : 0, slots = known ? a.state.Replicas : 0;
+  // Compare the slots in the cluster with the advice
+  if (can && known) {
+    // Right after a save: a save that changed the advised number may need Apply; any other save is in use at once
+    if (savedFrom) {
+      // More slots advised: Apply is needed. Fewer: optional. The same number as the cluster: not needed
+      if (savedFrom.advice !== advice) { setApplyDue(advice > slots); dueNote = advice < slots ? "optional" : advice === slots ? "fine" : ""; if (undoSet) { undoSet.moved = true; keepUndo(undoSet); } }
+      // The advice stayed the same: say that the change is in use and that Apply plays no part
+      else dueNote = "same";
+      // Compared once: done
+      savedFrom = null;
+    }
+    // The reminder ends as soon as the numbers match, for example after Apply
+    if (applyDue && advice === slots) { setApplyDue(false); dueNote = "fine"; }
+    // A calm note goes away when it is no longer true
+    if ((dueNote === "optional" && advice >= slots) || (dueNote === "fine" && advice !== slots)) dueNote = "";
+  }
+  // Apply is needed: more slots are advised than the cluster has (while a model uses the memory the advice can be lower for a time; the reminder then waits)
+  const needed = known && applyDue && advice > slots;
+  // The dot stays on the tab as long as Apply is needed, also when the box was closed
+  $("applydot").hidden = !(can && needed);
+  // Which text to show: nothing, the cluster cannot be read, needed, optional or fine
+  const kind = !can ? "" : !known ? (savedFrom || (applyDue && !dueClosed) ? "unknown" : dueNote === "same" ? "same" : "") : needed && !dueClosed ? "needed" : needed && dueNote !== "same" ? "" : dueNote;
+  // Nothing to say: no box
+  box.hidden = !kind; if (box.hidden) { dueShown = ""; box.classList.remove("look"); return; }
+  // The button only helps when there is something to apply
+  go.hidden = kind !== "needed" && kind !== "optional";
+  // Nothing new to say: leave the line as it is
+  const now = [kind, slots, advice].join(); if (now === dueShown) return; dueShown = now;
+  // Red blinking border only when Apply is needed; taking the class off and reading the width starts the blinking again for new numbers
+  box.classList.remove("look"); void box.offsetWidth; box.classList.toggle("look", kind === "needed");
+  // The sign in front of the text: warning, information or a green tick
+  text.className = "msg " + (kind === "needed" ? "warn" : kind === "fine" || kind === "same" ? "pass" : "info");
+  // The cluster could not be read: say so instead of guessing
+  if (kind === "unknown") text.textContent = "The cluster cannot be read now, so KslotFit cannot say whether Apply is needed. This line updates by itself.";
+  // Apply is needed: both numbers and the next step
+  else if (kind === "needed") text.textContent = "Apply needed. Slots in the cluster now: " + slots + ". Slots advised with your saved settings: " + advice + ". Saving did not change the cluster.";
+  // The change works already: say so, and why there is nothing to apply
+  else if (kind === "same") text.textContent = "Saved and in use now. This change does not need Apply: it does not change the number of slots.";
+  // Fewer slots advised: nothing is broken, the person may leave it
+  else if (kind === "optional") text.textContent = "Apply is optional. Slots in the cluster now: " + slots + ". Slots advised with your saved settings: " + advice + ". You can leave it as it is.";
+  // Apply is not needed: say that saving was enough
+  else text.textContent = "Apply is not needed: the cluster already has the advised number of slots (" + slots + ").";
+}
+// The button opens the Apply tab at its top, where the advised number is already filled in
+$("applyduego").onclick = () => { document.querySelector('nav button[data-tab="apply"]').click(); window.scrollTo(0, 0); };
+// Close: a calm note is gone; a needed reminder keeps only its dot until the next save that changes the advice
+$("applydueclose").onclick = () => { if (applyDue) setDueClosed(true); dueNote = ""; if (last) drawApplyDue(last); };
+// Leaving Settings ends a calm note
+document.querySelectorAll('nav button:not([data-tab="settings"])').forEach(b => b.addEventListener("click", () => { dueNote = ""; if (last) drawApplyDue(last); }));
+
+// The last save, so that it can be undone: the old values of the changed settings, the slots in the cluster and the reminder before it, and whether it changed the advice
+let undoSet = null;
+// Read it back after a reload; anything unreadable means nothing to undo
+try { undoSet = JSON.parse(recall("kslotfit.undoset") || "null"); } catch (e) { undoSet = null; }
+// True after an undo, until the next save: the Apply tab then says that the old settings are back
+let undoDone = false;
+// Keep the last save, or forget it (null)
+function keepUndo(u) { undoSet = u; remember("kslotfit.undoset", JSON.stringify(u)); }
+// The settings that an undo would change now: name, value now, value before the save
+function undoRows(a) {
+  // Nothing saved, or no settings to compare with
+  if (!undoSet || !undoSet.old || !a || !a.config) return [];
+  // An empty list and no list are the same
+  const norm = v => v === null ? [] : v;
+  // Only settings that still exist and really differ
+  return Object.keys(undoSet.old).filter(k => k in a.config && !same(norm(a.config[k]), norm(undoSet.old[k]))).map(k => [k, shown(norm(a.config[k])), shown(norm(undoSet.old[k]))]);
+}
+// Show the undo of the last save: the button in Settings, and the box in Apply when that save changed the advice and Apply was not done
+function drawUndo(a) {
+  // Only a person who may save can undo a save
+  const rows = allowed(a, "saveSettings") ? undoRows(a) : [], box = $("undosetbox"), text = $("undosettext");
+  // The button next to Save settings
+  $("undoset").hidden = !rows.length;
+  // Does something wait for Apply because of the last save?
+  const waits = rows.length > 0 && !!undoSet.moved && !a.error && !a.monitor && a.budget.Proposed !== a.state.Replicas;
+  // The box in the Apply tab: while something waits, or right after an undo
+  box.hidden = !waits && !undoDone; $("undosetapply").hidden = !rows.length;
+  // After an undo: say that it worked
+  const say = undoDone ? "The previous settings are back. The cluster was not changed." : "Do not want to apply? Undo puts your settings back as they were before the last save. The cluster is not changed.";
+  // Write only when it differs, so that it is not read aloud at every refresh
+  if (text.dataset.say !== say) { text.dataset.say = say; text.className = undoDone ? "msg pass" : "msg info"; text.textContent = say; }
+}
+
 // The values on file, to find what the user changed
 let baseline = {};
 // The values waiting for the typed word
 let pending = null;
+// True when the waiting values can alter the number of slots
+let slotChange = false;
+// True when the waiting values undo the last save
+let undoing = false;
 // Save the settings: first show what changes, then ask for the word change
 $("save").onclick = () => {
   // Collect the values from the form
@@ -1420,16 +1605,98 @@ $("save").onclick = () => {
     if (k === "plannedGiB") { const sorted = v.slice().sort((x, y) => y - x); reordered = !same(v, sorted); v = sorted; }
     body[k] = v; if (!same(v, baseline[k] === null && i.dataset.list ? [] : baseline[k])) rows.push([k, shown(baseline[k] || ""), shown(v)]); });
   // Nothing changed: say so and stop
-  if (!rows.length) { $("setmsg").className = "msg info"; $("setmsg").textContent = "no changes to save" + (reordered ? " (the sizes are saved largest first, so the boxes are back in that order)" : ""); if (reordered) { formBuilt = false; refresh(); } return; }
+  if (!rows.length) { $("setmsg").className = "msg info"; $("setmsg").textContent = "no changes to save: these values are already saved and in use" + (reordered ? " (the sizes are saved largest first, so the boxes are back in that order)" : ""); if (reordered) { formBuilt = false; refresh(); } return; }
   // Keep the values until the word is typed
   pending = body; $("setmsg").textContent = "";
+  // Show the changes and ask for the word
+  askChange(rows, "These settings are written to the settings file. Nothing in the cluster changes now." + (reordered ? " The sizes are saved largest first; the last slot is always the rest." : ""), false);
+};
+// The settings whose typed value really differs from the settings file, with the typed values; the order of the sizes does not count, because they are saved largest first
+function typedChanges() {
+  // Name to typed value
+  const out = {};
+  // Look at every field
+  document.querySelectorAll("#setform input[data-key]").forEach(i => { let v = valueOf(i); const k = i.dataset.key, b = baseline[k]; if (i.dataset.list) v = v.slice().sort((x, y) => y - x); if (!same(v, i.dataset.list ? b || [] : b)) out[k] = v; });
+  // Hand it back
+  return out;
+}
+// The question that was asked last (typed slot values with the live numbers) and the timer that waits until the typing stops
+let adviceAsked = "", adviceTimer = null;
+// What the line beside Save settings says now; the save dialog repeats it
+let adviceSay = "";
+// Show the answer: the line beside Save settings, and the label of every slot setting that was changed ("need", "now" or "" for not known, or a function that gives it per setting)
+function showAdvice(changes, kind, cls, text) {
+  // The line; written only when it differs, so that it is not read aloud again
+  const h = $("savehint"); adviceSay = text; if (h.dataset.say !== text) { h.dataset.say = text; h.className = "msg " + cls; h.textContent = text; }
+  // The labels; a slot setting that was not changed asks to type a value
+  SLOT_KEYS.forEach(k => { const say = slotLabels[k]; if (!say) return; const show = k in changes ? (typeof kind === "function" ? kind(k) : kind) : ""; if (say.now === show) return; say.now = show; if (show === "need") say("Need to Apply", "need", "Use the Apply tab to make the change."); else if (show === "now") say("Immediate change", "now", "The change is made immediately on save."); else say("Type to check", "", TYPE_FIRST); });
+}
+// Save settings works only when a value really differs; while typing, KslotFit works out whether Apply is needed after the save
+function checkSave() {
+  // The person must be allowed to save
+  const can = allowed(last, "saveSettings"), changes = typedChanges(), changed = Object.keys(changes).length > 0;
+  // Switch the button, and say in its tooltip why it is off
+  $("save").disabled = !can || !changed; $("save").title = !can ? "View only: administrator needed" : changed ? "" : "Nothing to save: no value was changed";
+  // Nothing typed: no answer
+  if (!changed) { clearTimeout(adviceTimer); adviceAsked = ""; showAdvice(changes, "", "", ""); return; }
+  // The messages of the last save are over as soon as something new is typed
+  $("setmsg").textContent = ""; if (dueNote) { dueNote = ""; drawApplyDue(last); }
+  // No slot setting changed: the answer is known at once
+  if (!SLOT_KEYS.some(k => k in changes)) { clearTimeout(adviceTimer); adviceAsked = ""; showAdvice(changes, "now", "pass", "This change does not need Apply. Just save."); return; }
+  // The slot values to ask about (the red limit goes along, because the green limit is checked against it)
+  const ask = {}; SLOT_KEYS.concat("redPercent").forEach(k => { if (k in changes) ask[k] = changes[k]; });
+  // Ask again only when a typed value or a live number changed
+  const values = JSON.stringify(ask), key = values + (last.error ? "?" : last.state.Replicas + "/" + last.budget.Proposed); if (key === adviceAsked) return; adviceAsked = key;
+  // Until the answer comes, nothing is claimed
+  showAdvice(changes, "", "info", "Checking whether Apply is needed...");
+  // Wait until the typing stops, then ask (this only calculates: nothing is saved)
+  clearTimeout(adviceTimer); adviceTimer = setTimeout(async () => {
+    // An answer that does not come is no answer
+    let r; try { r = await api("/api/advice?settings=" + encodeURIComponent(values)); } catch (e) { r = { error: "KslotFit is not answering (was it stopped?)" }; }
+    // Something else was typed meanwhile: this answer is old
+    if (adviceAsked !== key) return;
+    // The changes of this moment
+    const c = typedChanges();
+    // A value that cannot be used, or a cluster that cannot be read: say why, claim nothing
+    if (r.error) showAdvice(c, "", "fail", "Cannot tell whether Apply is needed: " + r.error);
+    // The label of one setting: does this value alone lead to another number of slots than the cluster has? When only the values together do, all of them count
+    else { const moves = n => n !== r.before && n !== r.slots, alone = Object.keys(r.each).some(k => moves(r.each[k])), label = k => moves(alone ? r.each[k] : r.after) ? "need" : "now";
+    // The advice stays the same, or it becomes what the cluster has: saving is enough
+    if (r.after === r.before || r.after === r.slots) showAdvice(c, "now", "pass", "This change does not need Apply. Just save.");
+    // More slots: Apply makes them
+    else if (r.after > r.slots) showAdvice(c, label, "warn", "Need to Apply after saving: slots " + r.slots + " \u2192 " + r.after + ".");
+    // Fewer slots: Apply removes the empty ones, but they do no harm
+    else showAdvice(c, label, "warn", "Need to Apply after saving, only to remove empty slots: " + r.slots + " \u2192 " + r.after + ". You can also leave them."); }
+  }, 400);
+}
+// Check again after every key and click in the form (a moment later, when the pen or a split button has done its work)
+["input", "change", "click"].forEach(e => $("setform").addEventListener(e, () => setTimeout(checkSave, 0)));
+// Undo the last save: the same dialog, with the old values as the new ones
+function askUndo() {
+  // What would change back now
+  const rows = undoRows(last);
+  // Nothing left to undo
+  if (!rows.length) return;
+  // Only the old values are sent; every other setting keeps its value
+  pending = {}; rows.forEach(r => { const v = undoSet.old[r[0]]; pending[r[0]] = v === null ? [] : v; });
+  // Show the changes and ask for the word
+  askChange(rows, "This puts the settings back as they were before the last save. Nothing in the cluster changes now.", true);
+}
+// Both undo buttons do the same
+$("undoset").onclick = askUndo; $("undosetapply").onclick = askUndo;
+// Show the table of changes and ask for the word change; undo is true when the last save is taken back
+function askChange(rows, note, undo) {
+  // Remember whether this is an undo
+  undoing = undo;
+  // Remember whether one of the changes can alter the number of slots
+  slotChange = rows.some(r => SLOT_KEYS.includes(r[0]));
   // Table of changes with the impact of each
   const tb = el("table"); tb.innerHTML = "<tr><th>Setting</th><th>Old</th><th>New</th><th>Impact</th></tr>";
   rows.forEach(r => { const tr = el("tr"); [r[0], String(r[1]), String(r[2]), (TIPS[r[0]] || [])[1] || ""].forEach(x => tr.append(el("td", "", x))); tb.append(tr); });
   // Show the table and ask for the word
-  $("chg").replaceChildren(el("div", "msg warn", "These settings are written to the settings file. Nothing in the cluster changes now." + (reordered ? " The sizes are saved largest first; the last slot is always the rest." : "")), tb);
+  $("chg").replaceChildren(el("div", "msg warn", note), el("div", "msg info", !undo && adviceSay && !/^(Checking|Cannot)/.test(adviceSay) ? adviceSay : "KslotFit uses the new values as soon as you save. If the number of slots must change too, it tells you after saving, and only then you need Apply."), tb);
   $("chgword").value = ""; $("chgword").dispatchEvent(new Event("input")); $("chgok").disabled = true; $("chgmsg").textContent = ""; $("chgdlg").showModal();
-};
+}
 // OK works only after the exact word
 $("chgword").oninput = () => { $("chgok").disabled = $("chgword").value !== "change"; };
 // Cancel keeps the form as it is and saves nothing
@@ -1438,16 +1705,44 @@ $("chgcancel").onclick = () => $("chgdlg").close();
 $("chgok").onclick = async () => {
   // Block a second click
   $("chgok").disabled = true;
+  // The slots and the advice before this save, taken before it is sent, because a refresh may run at the same moment (unknown when the cluster could not be read)
+  const read = last && !last.error && !last.monitor, slots = read ? last.state.Replicas : null, advice = read ? last.budget.Proposed : null;
   // Send the values
   const r = await api("/api/settings", pending);
   // Show a problem inside the dialog
   if (r.error) { $("chgmsg").className = "msg fail"; $("chgmsg").textContent = r.error; $("chgok").disabled = false; return; }
   // Close the dialog, show the result and rebuild the locked form from the saved values
-  $("chgdlg").close(); $("setmsg").className = r.warning ? "msg warn" : "msg pass"; $("setmsg").textContent = "saved to " + r.saved + (r.warning ? " (" + r.warning + ")" : ""); formBuilt = false; refresh();
+  $("chgdlg").close(); $("setmsg").className = r.warning ? "msg warn" : "msg pass"; $("setmsg").textContent = "saved to " + r.saved + (r.warning ? " (" + r.warning + ")" : "");
+  // A reading that started before the save still holds the old settings: let it finish first
+  while (refreshing) await new Promise(done => setTimeout(done, 50));
+  // A calm note of an earlier save is over
+  dueNote = "";
+  // Undo
+  if (undoing) {
+    // Nothing was applied since that save: the reminder goes back to what it was before it
+    const u = undoSet, untouched = u.slots === slots; keepUndo(null); undoDone = true;
+    // Otherwise the cluster was changed meanwhile, so compare again
+    if (slotChange) { if (untouched) { setApplyDue(!!u.due); dueNote = "same"; } else savedFrom = { advice: advice }; }
+    // Any other setting is in use at once
+    else dueNote = "same";
+  } else {
+    // Save: remember the old values of what was changed, for the undo
+    const old = {}; Object.keys(pending).forEach(k => { if (!same(pending[k], baseline[k] === null ? [] : baseline[k])) old[k] = baseline[k]; });
+    // With the slots and the reminder of before
+    keepUndo({ old: old, due: applyDue, slots: slots }); undoDone = false;
+    // Only a slot setting can change the advice
+    savedFrom = slotChange ? { advice: advice } : null;
+    // Any other setting is in use at once
+    if (!slotChange) dueNote = "same";
+  }
+  // Now read again: rebuild the form and say whether Apply is needed
+  formBuilt = false; refresh();
 };
 
 // Apply a change
 $("applygo").onclick = async () => {
+  // The note of an earlier undo is over: from here on the cluster changes
+  undoDone = false;
   // Block a second click and say that work is in progress
   $("applygo").disabled = true; $("applyconfirm").hidden = true; $("result").textContent = "working... the device plugin restart can take a few minutes";
   // Both buttons stay off until the run is over

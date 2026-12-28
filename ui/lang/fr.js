@@ -17,6 +17,76 @@ KslotI18n.add({
   ],
   // The texts: the English sentence on the left, the French one on the right (one per line; the page shell for now, the rest follows in the next steps)
   texts: {
+    "KslotFit plans and sets GPU slots for Kubernetes.": "KslotFit planifie et définit les slots GPU pour Kubernetes.", // Performance tab: notice beside the memory gauge
+    "GPU time:": "Temps GPU :", // Performance tab: notice beside the memory gauge
+    "shared equally between all GPU processes. A slot has no fixed share, and more slots do not give more compute.": "réparti à parts égales entre tous les processus GPU. Un slot n'a pas de part fixe, et plus de slots ne donnent pas plus de calcul.", // Performance tab: notice beside the memory gauge
+    "Memory:": "Mémoire :", // Performance tab: notice beside the memory gauge
+    "other programs, such as Docker containers, use the same memory. The more they use, the less room there is for models. KslotFit counts this memory but does not control it.": "d'autres programmes, comme les conteneurs Docker, utilisent la même mémoire. Plus ils en utilisent, moins il reste de place pour les modèles. KslotFit compte cette mémoire mais ne la contrôle pas.", // Performance tab: notice beside the memory gauge
+    "other programs that use the GPU take GPU memory too. The more they use, the less room there is for models. KslotFit counts this memory but does not control it.": "d'autres programmes qui utilisent le GPU occupent aussi de la mémoire GPU. Plus ils en utilisent, moins il reste de place pour les modèles. KslotFit compte cette mémoire mais ne la contrôle pas.", // Performance tab: notice beside the memory gauge
+    "What do you want to do?": "Que voulez-vous faire ?", // Settings tab: when to use Apply
+    "Use the Apply tab?": "Utiliser l'onglet Appliquer ?", // Settings tab: when to use Apply
+    "What to do": "Ce qu'il faut faire", // Settings tab: when to use Apply
+    "Yes": "Oui", // Settings tab: when to use Apply
+    "No": "Non", // Settings tab: when to use Apply
+    "Have more slots": "Avoir plus de slots", // Settings tab: when to use Apply
+    "Have fewer slots": "Avoir moins de slots", // Settings tab: when to use Apply
+    "Save, then go to Apply": "Enregistrer, puis aller à Appliquer", // Settings tab: when to use Apply
+    "Change a slot size or margin, and the number of slots stays the same": "Modifier une taille de slot ou la marge, et le nombre de slots reste le même", // Settings tab: when to use Apply
+    "Just save": "Il suffit d'enregistrer", // Settings tab: when to use Apply
+    "Change anything else, for example the alarm, names or waiting times": "Modifier autre chose, par exemple l'alarme, les noms ou les délais", // Settings tab: when to use Apply
+    "Change a setting marked Locked here": "Modifier un paramètre marqué « Verrouillé ici »", // Settings tab: when to use Apply
+    "Change it in the settings file, then start KslotFit again": "Le modifier dans le fichier de paramètres, puis redémarrer KslotFit", // Settings tab: when to use Apply
+    "Not sure? Type the new value: KslotFit tells you beside Save settings whether you need Apply.": "Pas sûr ? Saisissez la nouvelle valeur : KslotFit vous dit à côté d'« Enregistrer les paramètres » si vous avez besoin d'Appliquer.", // Settings tab: when to use Apply
+    "What the tag beside a setting means": "Ce que signifie l'étiquette à côté d'un paramètre", // Settings tab: when to use Apply
+    "Type to check": "Saisir pour vérifier", // Settings tab: when to use Apply
+    "Type a new value. The tag then changes to Need to Apply or to Immediate change.": "Saisissez une nouvelle valeur. L'étiquette devient alors Appliquer nécessaire ou Modification immédiate.", // Settings tab: when to use Apply
+    "Just save. The new value works at once.": "Il suffit d'enregistrer. La nouvelle valeur est utilisée aussitôt.", // Settings tab: when to use Apply
+    "Need to Apply": "Appliquer nécessaire", // Settings tab: labels, answer while typing, tooltips
+    "Immediate change": "Modification immédiate", // Settings tab: labels, answer while typing, tooltips
+    "Locked here": "Verrouillé ici", // Settings tab: labels, answer while typing, tooltips
+    "To use it:": "Pour l'utiliser :", // Settings tab: labels, answer while typing, tooltips
+    "Use the Apply tab to make the change.": "Utilisez l'onglet Appliquer pour effectuer la modification.", // Settings tab: labels, answer while typing, tooltips
+    "The change is made immediately on save.": "La modification est faite immédiatement à l'enregistrement.", // Settings tab: labels, answer while typing, tooltips
+    "Change it in the settings file as administrator, then start KslotFit again.": "Modifiez-le dans le fichier de paramètres en tant qu'administrateur, puis redémarrez KslotFit.", // Settings tab: labels, answer while typing, tooltips
+    "Type a new value: the label shows whether you need the Apply tab.": "Saisissez une nouvelle valeur : l'étiquette indique si vous avez besoin de l'onglet Appliquer.", // Settings tab: labels, answer while typing, tooltips
+    "This change does not need Apply. Just save.": "Cette modification ne nécessite pas Appliquer. Il suffit d'enregistrer.", // Settings tab: labels, answer while typing, tooltips
+    "Checking whether Apply is needed...": "Vérification si Appliquer est nécessaire…", // Settings tab: labels, answer while typing, tooltips
+    "Cannot tell whether Apply is needed: {why}": "Impossible de dire si Appliquer est nécessaire : {why}", // Settings tab: labels, answer while typing, tooltips
+    "Need to Apply after saving: slots {1} → {2}.": "Appliquer est nécessaire après l'enregistrement : slots {1} → {2}.", // Settings tab: labels, answer while typing, tooltips
+    "Need to Apply after saving, only to remove empty slots: {1} → {2}. You can also leave them.": "Appliquer est nécessaire après l'enregistrement, seulement pour retirer des slots vides : {1} → {2}. Vous pouvez aussi les laisser.", // Settings tab: labels, answer while typing, tooltips
+    "Test low-memory alarm": "Tester l'alarme de mémoire faible", // Settings tab: labels, answer while typing, tooltips
+    "Plays {1} beeps. Changes nothing.": "Joue {1} bips. Ne change rien.", // Settings tab: labels, answer while typing, tooltips
+    "Plays the sound you hear when free memory gets too low while a model loads or unloads. Use it to check that your speakers work.": "Joue le son que vous entendez quand la mémoire libre devient trop faible pendant le chargement ou le déchargement d'un modèle. Servez-vous-en pour vérifier vos haut-parleurs.", // Settings tab: labels, answer while typing, tooltips
+    "Opens every group with a triangle. Changes no setting.": "Ouvre chaque groupe marqué d'un triangle. Ne modifie aucun paramètre.", // Settings tab: labels, answer while typing, tooltips
+    "Closes every group with a triangle, so only its title shows. Changes no setting.": "Ferme chaque groupe marqué d'un triangle : seul son titre reste visible. Ne modifie aucun paramètre.", // Settings tab: labels, answer while typing, tooltips
+    "Opens every section with a triangle. Changes nothing.": "Ouvre chaque section marquée d'un triangle. Ne change rien.", // Settings tab: labels, answer while typing, tooltips
+    "Closes every section with a triangle. Changes nothing.": "Ferme chaque section marquée d'un triangle. Ne change rien.", // Settings tab: labels, answer while typing, tooltips
+    "Opens every step with a triangle. Applies nothing.": "Ouvre chaque étape marquée d'un triangle. N'applique rien.", // Settings tab: labels, answer while typing, tooltips
+    "Closes every step with a triangle. Applies nothing.": "Ferme chaque étape marquée d'un triangle. N'applique rien.", // Settings tab: labels, answer while typing, tooltips
+    "Opens all help topics.": "Ouvre tous les sujets d'aide.", // Settings tab: labels, answer while typing, tooltips
+    "Closes all help topics.": "Ferme tous les sujets d'aide.", // Settings tab: labels, answer while typing, tooltips
+    "Shows which settings change immediately and which need the Apply tab.": "Montre quels paramètres changent immédiatement et lesquels nécessitent l'onglet Appliquer.", // Settings tab: labels, answer while typing, tooltips
+    "When to use Apply": "Quand utiliser Appliquer", // Settings tab, use of Apply, fold buttons and save button
+    "Expand all": "Tout ouvrir", // Settings tab, use of Apply, fold buttons and save button
+    "Collapse all": "Tout fermer", // Settings tab, use of Apply, fold buttons and save button
+    "Nothing to save: no value was changed": "Rien à enregistrer : aucune valeur n'a été modifiée", // Settings tab, use of Apply, fold buttons and save button
+    "Only the administrator can change them, in the settings file. Then start KslotFit again.": "Seul l'administrateur peut les modifier, dans le fichier de paramètres. Redémarrez ensuite KslotFit.", // Settings tab, list of the settings that need Apply
+    "Saved and in use now. This change does not need Apply: it does not change the number of slots.": "Enregistré et déjà utilisé. Cette modification ne nécessite pas Appliquer : elle ne change pas le nombre de slots.", // Settings tab, what a save means
+    "KslotFit uses the new values as soon as you save. If the number of slots must change too, it tells you after saving, and only then you need Apply.": "KslotFit utilise les nouvelles valeurs dès que vous enregistrez. Si le nombre de slots doit aussi changer, il vous le dit après l'enregistrement, et seulement alors vous avez besoin d'Appliquer.", // Settings tab, what a save means
+    "no changes to save: these values are already saved and in use": "rien à enregistrer : ces valeurs sont déjà enregistrées et utilisées", // Settings tab, what a save means
+    "Slot {1} (the rest)": "Slot {1} (le reste)", // Settings tab, what a save means
+    "Undo last settings change": "Annuler la dernière modification des paramètres", // Settings and Apply tab, reminder and undo of the last save
+    "Apply is optional. Slots in the cluster now: {1}. Slots advised with your saved settings: {2}. You can leave it as it is.": "Appliquer est facultatif. Slots dans le cluster maintenant : {1}. Slots conseillés avec vos paramètres enregistrés : {2}. Vous pouvez laisser tel quel.", // Settings and Apply tab, reminder and undo of the last save
+    "Do not want to apply? Undo puts your settings back as they were before the last save. The cluster is not changed.": "Vous ne voulez pas appliquer ? L'annulation remet vos paramètres comme avant le dernier enregistrement. Le cluster n'est pas modifié.", // Settings and Apply tab, reminder and undo of the last save
+    "The previous settings are back. The cluster was not changed.": "Les paramètres précédents sont rétablis. Le cluster n'a pas été modifié.", // Settings and Apply tab, reminder and undo of the last save
+    "This puts the settings back as they were before the last save. Nothing in the cluster changes now.": "Ceci remet les paramètres comme avant le dernier enregistrement. Rien ne change dans le cluster maintenant.", // Settings and Apply tab, reminder and undo of the last save
+    "Changed your mind? Click Undo last settings change in Settings or in Apply.": "Vous avez changé d'avis ? Cliquez sur Annuler la dernière modification des paramètres dans Paramètres ou Appliquer.", // Settings and Apply tab, reminder and undo of the last save
+    "Apply needed": "Appliquer est nécessaire", // Settings tab, reminder that Apply is needed
+    "Go to Apply": "Aller à Appliquer", // Settings tab, reminder that Apply is needed
+    "The cluster cannot be read now, so KslotFit cannot say whether Apply is needed. This line updates by itself.": "Le cluster ne peut pas être lu maintenant, KslotFit ne peut donc pas dire si Appliquer est nécessaire. Cette ligne se met à jour d'elle-même.", // Settings tab, reminder that Apply is needed
+    "Apply needed. Slots in the cluster now: {1}. Slots advised with your saved settings: {2}. Saving did not change the cluster.": "Appliquer est nécessaire. Slots dans le cluster maintenant : {1}. Slots conseillés avec vos paramètres enregistrés : {2}. L'enregistrement n'a pas modifié le cluster.", // Settings tab, reminder that Apply is needed
+    "Apply is not needed: the cluster already has the advised number of slots ({1}).": "Appliquer n'est pas nécessaire : le cluster a déjà le nombre de slots conseillé ({1}).", // Settings tab, reminder that Apply is needed
+    "Says whether Apply is needed. If it is, a dot stays on the Apply tab until the number of slots matches.": "Indique si Appliquer est nécessaire. Si oui, un point reste sur l'onglet Appliquer jusqu'à ce que le nombre de slots corresponde.", // Settings tab, reminder that Apply is needed
     "GPU slots and monitor for LLMs": "Slots GPU et suivi pour LLM", // page header (shell)
     "Text size": "Taille du texte", // page header (shell)
     "Language": "Langue", // page header (shell)
@@ -59,8 +129,6 @@ KslotI18n.add({
     "GPU {1} compute": "GPU {1} calcul", // Performance tab
     "Memory in use": "Mémoire utilisée", // Performance tab
     "{1} GiB of {2} GiB (unified)": "{1} GiB sur {2} GiB (unifiée)", // Performance tab
-    "KslotFit is designed for managing Kubernetes (K3s) GPU workloads.": "KslotFit est conçu pour gérer des workloads GPU sous Kubernetes (K3s).", // Performance tab
-    "Time-slicing gives an equal share of GPU time to all GPU processes across all pods. There is no fixed share per slot, and more slots do not give more compute.": "Le time-slicing donne une part égale du temps GPU à tous les processus GPU de tous les pods. Il n'y a pas de part fixe par slot, et plus de slots ne donnent pas plus de calcul.", // Performance tab
     "Slots (per used slot: GPU compute and memory held)": "Slots (par slot utilisé : calcul GPU et mémoire occupée)", // Performance tab
     "Slot {1}": "Slot {1}", // Performance tab
     "ACTIVE": "ACTIF", // Performance tab
@@ -173,7 +241,6 @@ KslotI18n.add({
     "Change history (log)": "Historique des modifications (journal)", // Performance tab
     "no changes logged yet": "aucune modification journalisée pour l'instant", // Performance tab
     "Settings file: {path}": "Fichier de paramètres : {path}", // Settings tab
-    "Test the alarm sound": "Tester le son de l'alarme", // Settings tab
     "How many slots · {1} settings": "Combien de slots · {1} paramètres", // Settings tab
     "If changed:": "En cas de modification :", // Settings tab
     "Example:": "Exemple :", // Settings tab
@@ -284,7 +351,7 @@ KslotI18n.add({
     "A wrong name: slots in use are counted as zero.": "Un nom incorrect : les slots utilisés sont comptés comme zéro.", // Settings tab
     "Default nvidia.com/gpu.": "Par défaut : nvidia.com/gpu.", // Settings tab
     "Kubernetes resource name of a GPU slot": "Nom de ressource Kubernetes d'un slot GPU", // Settings tab
-    "Force load and memory alarm · {1} settings": "Chargement forcé et alarme mémoire · {1} paramètres", // Settings tab
+    "Force load and low-memory alarm (with sound test) · {1} settings": "Chargement forcé et alarme de mémoire faible (avec test du son) · {1} paramètres", // Settings tab
     "Allow the red Force load button for a model that only the green limit refuses. The red limit and the reserve still hold.": "Autoriser le bouton rouge « Force load » pour un modèle que seule la limite verte refuse. La limite rouge et la réserve restent en vigueur.", // Settings tab
     "On: the button appears when the model fits under the ceiling. Off: it never appears.": "Activé : le bouton apparaît lorsque le modèle tient sous le plafond. Désactivé : il n'apparaît jamais.", // Settings tab
     "A model needs {1} GiB, green allows {2} GiB, the ceiling allows {3} GiB in use: the button appears.": "Un modèle a besoin de {1} GiB, le vert autorise {2} GiB, le plafond autorise {3} GiB utilisés : le bouton apparaît.", // Settings tab
@@ -311,7 +378,6 @@ KslotI18n.add({
     "Used at the next start only. Keep a local-only address so only this machine can open the window.": "Utilisé uniquement au prochain démarrage. Gardez une adresse locale uniquement, afin que seule cette machine puisse ouvrir la fenêtre.", // Settings tab
     "Typed in the address bar of the browser on this machine, it opens this window.": "Saisie dans la barre d'adresse du navigateur de cette machine, elle ouvre cette fenêtre.", // Settings tab
     "Address of this window (used at the next start)": "Adresse de cette fenêtre (utilisée au prochain démarrage)", // Settings tab
-    "Locked here: change it in the settings file as administrator, then start KslotFit again.": "Verrouillé ici : modifiez-le dans le fichier de paramètres en tant qu'administrateur, puis relancez KslotFit.", // Settings tab
     "Root-only folder where ConfigMap backups are written before a change.": "Dossier réservé à root où les sauvegardes de la ConfigMap sont écrites avant une modification.", // Settings tab
     "A new folder starts a new backup history; rollback only finds backups there.": "Un nouveau dossier démarre un nouvel historique de sauvegardes ; le retour arrière ne trouve que les sauvegardes qui s'y trouvent.", // Settings tab
     "Root-only folder for ConfigMap backups": "Dossier réservé à root pour les sauvegardes de la ConfigMap", // Settings tab
@@ -325,6 +391,7 @@ KslotI18n.add({
     "A wrong path: no GPU memory or compute figures.": "Un chemin incorrect : aucune valeur de mémoire ou de calcul GPU.", // Settings tab
     "nvidia-smi program to call": "Programme nvidia-smi à appeler", // Settings tab
     "vLLM models · {1} settings": "Modèles vLLM · {1} paramètres", // Settings tab
+    "Other · {1} settings": "Autres · {1} paramètre", // Settings tab
     "Normal users (view only) · {1} settings": "Utilisateurs normaux (lecture seule) · {1} paramètres", // Settings tab
     "The kubeconfig file of the read-only account that a normal user reads the cluster with. A leading ~ is the home folder of that user. Empty: no read-only account.": "Le fichier kubeconfig du compte en lecture seule avec lequel un utilisateur normal lit le cluster. Un ~ initial désigne le dossier personnel de cet utilisateur. Vide : pas de compte en lecture seule.", // Settings tab
     "A wrong path: a normal user sees only the GPU figures, and the banner says so. The administrator is not affected.": "Un chemin incorrect : un utilisateur normal ne voit que les valeurs GPU, et la bannière le dit. L'administrateur n'est pas concerné.", // Settings tab
@@ -578,7 +645,7 @@ KslotI18n.add({
     "While a model loads or unloads and less than the floor of memory is free (setting alarmFloorGiB, {1} GiB at the start), or the red zone is reached: a red band, a flashing tab title and a beep once a second. The band lists the biggest other programs.": "Pendant qu'un modèle se charge ou se décharge et que moins que le seuil de mémoire est libre (paramètre alarmFloorGiB, {1} GiB au départ), ou que la zone rouge est atteinte : une bande rouge, un titre d'onglet clignotant et un bip par seconde. La bande liste les plus gros autres programmes.", // Help page
     "Choose: unload the loading model with its Unload button, or close programs from the list. Press Acknowledge to stop the beep.": "Choisissez : déchargez le modèle en cours de chargement avec son bouton Décharger, ou fermez des programmes de la liste. Appuyez sur Acquitter pour arrêter le bip.", // Help page
     "The alarm ends by itself when enough memory is free again. Nothing is stopped automatically.": "L'alarme se termine d'elle-même lorsque assez de mémoire est de nouveau libre. Rien n'est arrêté automatiquement.", // Help page
-    "the alarm cannot work when the whole machine freezes, and the browser must stay open (click once in the window so that the browser allows sound; Settings has a Test the alarm sound button). Switch Force load off with allowForceLoad, the sound with alarmSound.": "l'alarme ne peut pas fonctionner lorsque toute la machine se fige, et le navigateur doit rester ouvert (cliquez une fois dans la fenêtre pour que le navigateur autorise le son ; les paramètres ont un bouton Tester le son de l'alarme). Désactivez Force load avec allowForceLoad, le son avec alarmSound.", // Help page
+    "the alarm cannot work when the whole machine freezes, and the browser must stay open (click once in the window so that the browser allows sound; Settings has a Test low-memory alarm button). Switch Force load off with allowForceLoad, the sound with alarmSound.": "l'alarme ne peut pas fonctionner lorsque toute la machine se fige, et le navigateur doit rester ouvert (cliquez une fois dans la fenêtre pour que le navigateur autorise le son ; les paramètres ont un bouton Tester le son de l'alarme). Désactivez Force load avec allowForceLoad, le son avec alarmSound.", // Help page
     "Undo the last slot change (Rollback)": "Annuler la dernière modification de slots (Rollback)", // Help page
     "Rollback puts back the settings that were saved before the newest change. KslotFit makes that backup itself, before every change. Administrator only.": "Le rollback remet les paramètres enregistrés avant la dernière modification. KslotFit fait lui-même cette sauvegarde avant chaque modification. Administrateur uniquement.", // Help page
     "Open the Apply tab, Undo section. It shows the newest backup. Cut the load first, as in Apply step {1}.": "Ouvrez l'onglet Appliquer, section Annuler. Elle affiche la sauvegarde la plus récente. Supprimez d'abord la charge, comme à l'étape {1} d'Appliquer.", // Help page
@@ -928,7 +995,7 @@ KslotI18n.add({
     "Safety checks before a change": "Vérifications de sécurité avant une modification",
     "Waiting and timeouts": "Attentes et délais",
     "Where things are in Kubernetes": "Où se trouvent les éléments dans Kubernetes",
-    "Force load and memory alarm": "Chargement forcé et alarme mémoire",
+    "Force load and low-memory alarm (with sound test)": "Chargement forcé et alarme de mémoire faible (avec test du son)",
     "Names shown in the window": "Noms affichés dans la fenêtre",
     "Window, backups, log and tools": "Fenêtre, sauvegardes, journal et outils",
     "Normal users (view only)": "Utilisateurs normaux (lecture seule)",

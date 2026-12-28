@@ -20,7 +20,7 @@ func TestKeyGateOnEveryAPIAddress(t *testing.T) {
 	// A window on a pretend cluster; its key is "secret"
 	_, h := newTestServer(t, &fakeCluster{text: sampleSlicing, allocatable: 2})
 	// Every read address of the interface
-	for _, p := range []string{"/api/state", "/api/log", "/api/compute", "/api/install-info", "/api/plan", "/api/model-check?action=load&name=x"} {
+	for _, p := range []string{"/api/state", "/api/log", "/api/compute", "/api/install-info", "/api/plan", "/api/advice", "/api/model-check?action=load&name=x"} {
 		// No key: refused
 		if c := keyCall(h, "GET", p, ""); c != http.StatusForbidden {
 			t.Errorf("%s without key: code %d, want 403", p, c)
