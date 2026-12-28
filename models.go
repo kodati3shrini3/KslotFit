@@ -22,6 +22,7 @@ import (
 	"sync"          // sync protects the job log
 	"syscall"       // syscall takes the file lock (flock, like the scripts)
 	"time"          // time stamps the log and spaces the checks
+	"unicode"       // unicode tells which characters can be shown
 )
 
 // modelStartPoll and modelStopPoll are the seconds between two checks (5 and 3 in the scripts); tests shorten them
@@ -467,6 +468,46 @@ func podsLeft(cfg Config, m Model) int {
 	return n
 }
 
+// colourCodeRe finds the codes that programs write for a terminal: colours and cursor moves, window titles, and single two-character codes
+var colourCodeRe = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]`)
+
+// cleanLogLine makes one line of a model log readable in the window: no terminal codes, no invisible characters, at most max characters
+func cleanLogLine(s string, max int) string {
+	// Take the terminal codes out first, while they are still complete
+	s = colourCodeRe.ReplaceAllString(s, "")
+	// A progress bar writes over itself with carriage returns: only its newest state counts
+	s = strings.TrimSpace(s)
+	// The start of the newest state
+	if i := strings.LastIndex(s, "\r"); i >= 0 {
+		// Keep what comes after it
+		s = s[i+1:]
+	}
+	// Go through the characters
+	s = strings.Map(func(r rune) rune {
+		// A tab or another kind of space becomes a plain space
+		if unicode.IsSpace(r) {
+			// Plain space
+			return ' '
+		}
+		// Invisible characters and broken bytes are left out
+		if !unicode.IsPrint(r) || r == unicode.ReplacementChar {
+			// Leave out
+			return -1
+		}
+		// Everything else stays
+		return r
+	}, s)
+	// Cut by characters, so that a letter like ü is never cut in half
+	c := []rune(strings.TrimSpace(s))
+	// Too long
+	if len(c) > max {
+		// Shorten
+		c = c[:max]
+	}
+	// The readable line
+	return string(c)
+}
+
 // newestPodLine describes the newest pod of a model and its last log line (like the status line in start_model_wait)
 func newestPodLine(cfg Config, m Model) string {
 	// Pods of this model, oldest first
@@ -489,13 +530,8 @@ func newestPodLine(cfg Config, m Model) string {
 	s := "pod=" + f[1] + " " + f[2]
 	// Its last log line, cut short
 	if lg, err := run(cfg, cfg.KubectlPath, "logs", f[0], "-n", m.Name, "--tail=1"); err == nil {
-		// One line, at most 90 characters
-		l := strings.TrimSpace(string(lg))
-		// Cut
-		if len(l) > 90 {
-			// Shorten
-			l = l[:90]
-		}
+		// One readable line without colour codes, at most 90 characters
+		l := cleanLogLine(string(lg), 90)
 		// Add it
 		if l != "" {
 			// Show it

@@ -135,22 +135,24 @@ const TOPICS = [
       [2, "Answers with the live numbers."],
       [1, "Works out the free memory: the smaller of the reserve rule and the green zone rule."],
       [1, "Fills that memory with your planned sizes and draws the Slot plan table."],
+      [0, "Open the section Slots and budget: click its line, or click ▼ Expand all at the top. It is closed at the start; afterwards KslotFit remembers what you opened."],
       [0, "Read cards 1 to 6, then the Slot plan. A green row has a model that fits."],
       [0, "A yellow No slot row means a model is bigger than every slot: see topic 7."]
     ],
     after: "<b>Afterwards:</b> if you want other slot sizes, go to topic 4. If you want more slots, go to topic 5." },
   { title: "4. Plan the slot sizes (Settings)",
-    intro: "Settings say how memory is planned across the slots. Saving settings never touches the cluster. The last slot is always the rest of the free memory and is calculated, never typed. Only the administrator can save: a normal user sees the settings but cannot save them. Six settings are locked in the window and can only be changed in the settings file by the administrator: listenAddress, backupDir, logFile, kubectlPath, nvidiaSmiPath and vllmLockFile, because KslotFit uses these as root. The section Normal users (view only) holds two settings: viewKubeconfig (the file of the read-only account) and logGroup (the group that may read the log).",
+    intro: "Settings say how memory is planned across the slots. Saving settings never touches the cluster. The last slot is always the rest of the free memory and is calculated, never typed. Only the administrator can save: a normal user sees the settings but cannot save them. Seven settings are locked in the window and can only be changed in the settings file by the administrator: language, and the six that KslotFit uses as root (listenAddress, backupDir, logFile, kubectlPath, nvidiaSmiPath and vllmLockFile). The section Normal users (view only) holds two settings: viewKubeconfig (the file of the read-only account) and logGroup (the group that may read the log).",
     lanes: ["You", "KslotFit", "Settings file"],
     steps: [
       [0, "Open the Settings tab. Fields are locked: click the red pen to edit one."],
+      [1, "Shows a tag beside each setting: Type to check, Immediate change or Locked here. The yellow button When to use Apply explains them."],
       [0, "Type a size in GiB in each Slot box. Add a split for one more slot."],
-      [1, "Shows the live plan for the sizes you type."],
-      [0, "Click Save settings."],
+      [1, "Shows the live plan for the sizes you type. The tag changes to Need to Apply or Immediate change."],
+      [0, "Click Save settings. The button stays grey until you really change a value."],
       [1, "Lists every change with its impact."],
       [0, "Read it, type change and click OK."],
       [2, "KslotFit writes /etc/kslotfit/kslotfit.json. The cluster is not touched."],
-      [1, "Says whether Apply is needed. If it is, a dot stays on the Apply tab until the number of slots matches."],
+      [1, "Says whether Apply is needed. If it is, a red box with the button Go to Apply appears, and an amber dot stays on the Apply tab until the number of slots matches."],
       [0, "Changed your mind? Click Undo last settings change in Settings or in Apply."]
     ],
     after: "<b>Afterwards:</b> a slot that does not exist yet says no slot yet (Apply adds slots). Settings only plan memory; to change the real number of slots use topic 5." },
@@ -158,6 +160,7 @@ const TOPICS = [
     intro: "This is the one step that changes the cluster: it sets the number of time-slicing slots and restarts the NVIDIA device plugin. Use a maintenance window. KslotFit saves a backup first and puts it back by itself if a check fails. Only the administrator can do this: for a normal user the buttons stay grey.",
     lanes: ["You", "KslotFit", "K3s ConfigMap", "NVIDIA device plugin"],
     steps: [
+      [1, "Tells you when Apply is needed: a red box in Settings with the button Go to Apply, and an amber dot on the Apply tab."],
       [0, "Step 1: read the risks. There is no memory or fault isolation between slots."],
       [0, "Step 2: cut the load. Stop the models that use the GPU, or tick that you accept the loss."],
       [0, "Step 3: choose the number of slots. Keep Rollback rehearsal on for the first change: a real change is refused until one rehearsal has passed."],
@@ -169,7 +172,7 @@ const TOPICS = [
       [1, "Checks that the node shows the new number. If a check fails it puts the backup back by itself."],
       [0, "Step 5: read the result. With rehearsal on, the change is undone on purpose and rollback is proven."]
     ],
-    after: "<b>Afterwards:</b> run it once more with Rollback rehearsal switched off to keep the new number of slots. Then load your models (topic 6)." },
+    after: "<b>Afterwards:</b> run it once more with Rollback rehearsal switched off to keep the new number of slots. Then load your models (topic 6). <b>Two kinds of undo:</b> Undo last settings change puts your saved settings back. Rollback (topic 9) puts the number of slots in the cluster back." },
   { title: "6. Load a model (Load vLLM)",
     intro: "Loading starts a model in a free slot. It does the same as the Start vLLM icon. The window stays usable while the model loads, which can take several minutes. Administrator only: a normal user sees the Load buttons greyed.",
     lanes: ["You", "KslotFit", "K3s cluster", "vLLM model"],
@@ -220,9 +223,9 @@ const TOPICS = [
       [0, "Choose: unload the loading model with its Unload button, or close programs from the list. Press Acknowledge to stop the beep."],
       [1, "The alarm ends by itself when enough memory is free again. Nothing is stopped automatically."]
     ],
-    after: "<b>Good to know:</b> the alarm cannot work when the whole machine freezes, and the browser must stay open (click once in the window so that the browser allows sound; Settings has a Test low-memory alarm button). Switch Force load off with allowForceLoad, the sound with alarmSound." },
+    after: "<b>Good to know:</b> the alarm cannot work when the whole machine freezes, and the browser must stay open (click once in the window so that the browser allows sound; the button Test low-memory alarm is in Settings, section Force load and low-memory alarm). Switch Force load off with allowForceLoad, the sound with alarmSound." },
   { title: "9. Undo the last slot change (Rollback)",
-    intro: "Rollback puts back the settings that were saved before the newest change. KslotFit makes that backup itself, before every change. Administrator only.",
+    intro: "Rollback puts back the number of slots that the cluster had before the newest Apply. It does not change your KslotFit settings. KslotFit makes that backup itself, before every change. Administrator only.",
     lanes: ["You", "KslotFit", "K3s ConfigMap", "NVIDIA device plugin"],
     steps: [
       [0, "Open the Apply tab, Undo section. It shows the newest backup. Cut the load first, as in Apply step 2."],
@@ -310,6 +313,8 @@ const TOPICS = [
     after: "<b>Good to know:</b> the file holds a key. Keep it private, never copy it to another computer, never put it in a repository. The file name is the setting viewKubeconfig (topic 4). If the banner says the account could not read Kubernetes, check block 4. Block 6 removes the account." }
 ];
 
+// Counts the drawings, so that every drawing gets its own arrow head
+let swimCount = 0;
 // Draw one swimlane into its box: lanes as columns, each step a box in its lane, an elbow arrow from step n to step n+1
 function drawSwim(host, t) {
   // Start from an empty box
@@ -329,14 +334,15 @@ function drawSwim(host, t) {
   host.style.height = total + "px";
   // The arrows
   const svg = document.createElementNS(ns, "svg"); svg.setAttribute("width", W); svg.setAttribute("height", total);
-  // One arrow head shared by all arrows
-  const defs = document.createElementNS(ns, "defs"), mk = document.createElementNS(ns, "marker"); mk.setAttribute("id", "ah"); mk.setAttribute("markerWidth", "9"); mk.setAttribute("markerHeight", "9"); mk.setAttribute("refX", "7"); mk.setAttribute("refY", "4.5"); mk.setAttribute("orient", "auto");
+  // One arrow head for all arrows of this drawing; its name is used only once on the page, because the browser cannot show an arrow head that sits in a closed topic
+  swimCount += 1; const headId = "ah" + swimCount;
+  const defs = document.createElementNS(ns, "defs"), mk = document.createElementNS(ns, "marker"); mk.setAttribute("id", headId); mk.setAttribute("markerWidth", "9"); mk.setAttribute("markerHeight", "9"); mk.setAttribute("refX", "7"); mk.setAttribute("refY", "4.5"); mk.setAttribute("orient", "auto");
   const tip = document.createElementNS(ns, "path"); tip.setAttribute("d", "M0,0 L9,4.5 L0,9 z"); tip.setAttribute("fill", "var(--arrow)"); mk.append(tip); defs.append(mk); svg.append(defs);
   // From the bottom middle of a box down, across, and down into the top middle of the next box
   for (let i = 0; i + 1 < boxes.length; i++) {
     const a = boxes[i], b = boxes[i + 1], x1 = a.offsetLeft + a.offsetWidth / 2, y1 = a.offsetTop + a.offsetHeight, x2 = b.offsetLeft + b.offsetWidth / 2, y2 = b.offsetTop, ym = (y1 + y2) / 2;
     const p = document.createElementNS(ns, "path"); p.setAttribute("d", x1 === x2 ? "M" + x1 + "," + y1 + " V" + y2 : "M" + x1 + "," + y1 + " V" + ym + " H" + x2 + " V" + y2);
-    p.setAttribute("fill", "none"); p.setAttribute("stroke", "var(--arrow)"); p.setAttribute("stroke-width", "2"); p.setAttribute("marker-end", "url(#ah)"); svg.append(p);
+    p.setAttribute("fill", "none"); p.setAttribute("stroke", "var(--arrow)"); p.setAttribute("stroke-width", "2"); p.setAttribute("marker-end", "url(#" + headId + ")"); svg.append(p);
   }
   host.append(svg);
 }
