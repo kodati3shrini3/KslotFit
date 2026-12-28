@@ -506,6 +506,20 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request) {
 		// Keep the size
 		sizes = append(sizes, v)
 	}
+	// Other slot settings that are being typed count too, so that the table and the answer beside Save settings use the same values
+	if text := r.URL.Query().Get("settings"); text != "" {
+		// Put them on top of the copy (only slot settings are accepted, with the same checks as before a save)
+		typed, err := typedConfig(cfg, text)
+		// A value that cannot be used is shown as text
+		if err != nil {
+			// Tell the page
+			writeJSON(w, http.StatusOK, map[string]any{"error": err.Error()})
+			// Stop here
+			return
+		}
+		// Calculate with them
+		cfg = typed
+	}
 	// Use the typed sizes instead of the saved ones (this copy is never saved)
 	cfg.PlannedGiB = sizes
 	// Read the live state

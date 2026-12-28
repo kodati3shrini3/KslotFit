@@ -357,6 +357,13 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 			if in.Layout {
 				// The whole box and its margin
 				row.NeedGiB = cand[best] + in.MarginGiB
+				// The rest is no fixed box: it is what the typed sizes leave over, so a model in it takes only what it really holds
+				if best == restIdx {
+					// What it holds and the margin
+					row.NeedGiB = r.GiB + in.MarginGiB
+					// The size shown: the real room without the typed sizes and their margins, never less than what the model holds
+					row.PlannedGiB = math.Max(r.GiB, start-in.MarginGiB-sumWithMargin(in.Planned, in.MarginGiB))
+				}
 			}
 		} else {
 			// No planned size holds it: only the margin stays free
@@ -451,6 +458,19 @@ func planSlots(in BudgetInput, out *BudgetResult) int {
 	out.Plan = append(out.Plan, row)
 	// Order, number and cumulative figures
 	return finishPlan(in, out, start, added)
+}
+
+// sumWithMargin adds up sizes, each with its margin
+func sumWithMargin(sizes []float64, margin float64) float64 {
+	// The total
+	total := 0.0
+	// Every size
+	for _, p := range sizes {
+		// One size and its margin
+		total += p + margin
+	}
+	// Hand it back
+	return total
 }
 
 // finishPlan puts the rows in slice order, numbers them and works out the memory left after each row

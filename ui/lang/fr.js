@@ -17,6 +17,7 @@ KslotI18n.add({
   ],
   // The texts: the English sentence on the left, the French one on the right (one per line; the page shell for now, the rest follows in the next steps)
   texts: {
+    "does not fit: no memory is left for it": "ne tient pas : il ne reste pas de mémoire pour lui", // Settings tab, what-if table
     "Click the red pen, then edit the sizes in the slot boxes below.": "Cliquez sur le crayon rouge, puis modifiez les tailles dans les cases Slot ci-dessous.", // Settings tab, hint beside the pen of plannedGiB
     "KslotFit plans and sets GPU slots for Kubernetes.": "KslotFit planifie et définit les slots GPU pour Kubernetes.", // Performance tab: notice beside the memory gauge
     "GPU time:": "Temps GPU :", // Performance tab: notice beside the memory gauge
@@ -1006,7 +1007,7 @@ KslotI18n.add({
     "no slot yet (Apply adds slots)": "pas encore de slot (Appliquer ajoute des slots)",
     "what is left: calculated": "ce qui reste : calculé",
     "this split holds a running workload": "ce partage contient un workload en cours",
-    "Type sizes as numbers above 0, separated by commas (for example 27, 8).": "Saisissez les tailles sous forme de nombres supérieurs à 0, séparés par des virgules (par exemple 27, 8).",
+    "Type a number above 0 in every slot box.": "Saisissez un nombre supérieur à 0 dans chaque case Slot.",
     "Cannot calculate now: KslotFit is not answering.": "Calcul impossible maintenant : KslotFit ne répond pas.",
     "This is a what-if plan, not what is used now. Every slot reserves its size plus a ": "Ceci est un plan hypothétique, pas ce qui est utilisé maintenant. Chaque slot réserve sa taille plus une marge de ",
     " GiB margin, loaded or not, so you can see whether all slots can be full at the same time. Room left = what remains after reserving this slot and the ones above it. The last slot is the rest: whatever is left after all the others.": "GiB, chargé ou non, afin que vous voyiez si tous les slots peuvent être pleins en même temps. Place restante = ce qui reste après réservation de ce slot et de ceux au-dessus. Le dernier slot est le reste : ce qui reste après tous les autres.",
@@ -1021,6 +1022,7 @@ KslotI18n.add({
     "what is left after all the other slots": "ce qui reste après tous les autres slots",
     " (not reserved)": "(non réservé)",
     "short by ": "il manque ",
+    "in use; the room is over-booked by ": "utilisé ; la place est surréservée de ",
     "in use; if it fills its slot the room is over-booked by ": "utilisé ; s'il remplit son slot, la place est surréservée de ",
     "in use (its full size stays reserved: the model can still grow)": "utilisé (sa taille complète reste réservée : le modèle peut encore grandir)",
     "slot of ": "slot de ",

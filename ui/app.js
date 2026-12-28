@@ -1095,6 +1095,8 @@ function buildForm(a) {
 // Live helper under plannedGiB: asks the program for the plan of the typed sizes and shows the memory left after each one
 // The sizes as one box per slot (instead of a text line): a box whose slot holds a workload is locked, the others can be adjusted
 let planGridRedraw = null;
+// Asks for the what-if table again, and the plan of its last answer (null while the slot boxes are locked)
+let planHelpUpdate = null, whatIf = null;
 function attachPlanGrid(row, inp, pen) {
   // The text input stays as the one source of truth for saving and for the helper, but it is hidden
   inp.style.display = "none";
@@ -1115,8 +1117,8 @@ function attachPlanGrid(row, inp, pen) {
     if (inp.value !== written) { bx = inp.value.split(/[\s,;]+/).filter(x => x !== ""); written = inp.value; ver++; }
     // The boxes that hold a workload now (from the plan of the saved sizes): position to workload
     const used = {}; (a.budget.Plan || []).forEach(r => { if (r.Kind === "running" && r.Box > 0) used[r.Box] = String(r.Name).split("/")[0]; });
-    // The rest slot of the saved plan: its size is calculated from what is left
-    const rest = (a.budget.Plan || []).find(r => r.Kind === "remainder" || r.Rest) || null, restText = !rest ? "too small to use" : rest.Kind === "running" ? n1(rest.PlannedGiB) + " GiB, in use by " + String(rest.Name).split("/")[0] : rest.Fits ? n1(rest.PlannedGiB) + " GiB" : "too small to use";
+    // The rest slot: its size is calculated from what is left, with the typed values while the boxes are being edited, else with the saved ones
+    const rest = ((whatIf || a.budget).Plan || []).find(r => r.Kind === "remainder" || r.Rest) || null, restText = !rest ? "too small to use" : rest.Kind === "running" ? "in use by " + String(rest.Name).split("/")[0] : rest.Fits ? n1(rest.PlannedGiB) + " GiB" : "too small to use";
     // Draw again only when the structure changed (a new picture arrives every few seconds); the size of the rest only gets new text
     const now = [bx.length, ver, a.state.Replicas, inp.disabled, JSON.stringify(used)].join("|");
     if (now === sig) { if (restSize) restSize.textContent = restText; return; } sig = now;
@@ -1162,7 +1164,7 @@ function attachPlanHelper(row, inp, pen) {
   // Ask and draw
   const update = () => {
     // Locked field: nothing to show
-    if (inp.disabled) { help.hidden = true; return; }
+    if (inp.disabled) { clearTimeout(timer); seq++; whatIf = null; help.hidden = true; return; }
     // Unlocked: show the box
     help.hidden = false;
     // Restart the timer
@@ -1172,28 +1174,35 @@ function attachPlanHelper(row, inp, pen) {
       // This is the newest question
       const my = ++seq, sizes = valueOf(inp);
       // Text that is not a number above 0 cannot be planned
-      if (sizes.some(x => !(x > 0))) { help.textContent = "Type sizes as numbers above 0, separated by commas (for example 27, 8)."; return; }
+      if (sizes.some(x => !(x > 0))) { help.textContent = "Type a number above 0 in every slot box."; return; }
       // Ask the program for the plan of these sizes (nothing is saved)
-      let a; try { a = await api("/api/plan?layout=1&sizes=" + encodeURIComponent(sizes.join(","))); } catch (e) { help.textContent = "Cannot calculate now: KslotFit is not answering."; return; }
+      // The other slot settings that are being typed go along
+      let a; try { a = await api("/api/plan?layout=1&sizes=" + encodeURIComponent(sizes.join(",")) + "&settings=" + encodeURIComponent(JSON.stringify(typedSlotValues(typedChanges())))); } catch (e) { help.textContent = "Cannot calculate now: KslotFit is not answering."; return; }
       // A newer question was asked meanwhile: drop this answer
       if (my !== seq) return;
       // Draw the answer
       drawPlanHelp(help, a);
+      // The box of the rest shows the same plan as the table
+      whatIf = a.error ? null : a.budget; if (planGridRedraw) planGridRedraw(last);
     }, 350);
   };
   // Update on every keystroke and after the pen locks or unlocks the field
   inp.addEventListener("input", update); pen.addEventListener("click", () => setTimeout(update, 0));
+  // Another slot setting was typed: the table must follow
+  planHelpUpdate = update;
 }
 // Draw the helper: free memory, one line per size with the memory left after it, and the remainder
 function drawPlanHelp(help, a) {
   // A problem is shown as text
   if (a.error) { help.textContent = a.error; return; }
-  // The plan of the typed sizes
-  const b = a.budget, rows = b.Plan || [];
+  // The plan of the typed sizes; a running model that no slot holds comes first, because its memory is reserved first
+  const b = a.budget, all = b.Plan || [], extra = r => r.Kind === "running" && !(r.Slice > 0), rows = all.filter(extra).concat(all.filter(r => !extra(r)));
   // The room the layout is planned in: what is free plus what the running workloads hold
   const room = b.FreeGiB + rows.filter(r => r.Kind === "running").reduce((x, r) => x + r.MeasuredGiB, 0);
-  // The margin comes from the settings of the last picture, because the answer of a what-if plan holds no settings
-  const margin = last && last.config ? last.config.marginGiB : 0;
+  // The memory for slots that are still empty: the room without everything the running models reserve
+  let empty = room - rows.filter(r => r.Kind === "running").reduce((x, r) => x + r.NeedGiB, 0);
+  // The margin that is being typed, else the saved one (the answer of a what-if plan holds no settings)
+  const typed = typedChanges(), margin = "marginGiB" in typed ? typed.marginGiB : last && last.config ? last.config.marginGiB : 0;
   // Two plain sentences on how to read the table
   help.replaceChildren(el("div", "", "This is a what-if plan, not what is used now. Every slot reserves its size plus a " + n1(margin) + " GiB margin, loaded or not, so you can see whether all slots can be full at the same time. Room left = what remains after reserving this slot and the ones above it. The last slot is the rest: whatever is left after all the others."));
   // Table: slot, size, memory it takes, room left, result
@@ -1210,20 +1219,25 @@ function drawPlanHelp(help, a) {
     const size = r.Kind === "remainder" ? (r.Fits ? gib(r.PlannedGiB) : "\u2013") : gib(r.PlannedGiB > 0 ? r.PlannedGiB : r.MeasuredGiB);
     // What it takes from the room
     const takes = r.Kind === "remainder" ? "what is left after all the other slots" : r.Kind === "planned" && !r.Fits ? gib(r.NeedGiB) + " (not reserved)" : gib(r.NeedGiB);
-    // The room left after it: a minus becomes words
-    const left = r.LeftGiB, over = left < -0.05;
+    // Does this line take memory from the room? A slot that does not fit takes none
+    const reserves = r.Kind === "running" || (r.Kind === "planned" && r.Fits), misses = r.Kind === "planned" && !r.Fits;
+    // The room left after it: a minus becomes words; for a slot that does not fit, what there is for it
+    const left = reserves ? before - r.NeedGiB : misses ? Math.max(0, empty) : before, over = left < -0.05;
     // The cell for the room left
-    const leftTxt = r.Kind === "remainder" ? "\u2013" : r.Kind === "planned" && !r.Fits ? "unchanged" : over ? "short by " + gib(-left) : gib(left);
+    const leftTxt = r.Kind === "remainder" ? "\u2013" : over ? "short by " + gib(-left) : gib(Math.max(0, left));
     // The result and its colour
     let res, cls;
-    if (r.Kind === "running") { res = over ? "in use; if it fills its slot the room is over-booked by " + gib(-left) : "in use (its full size stays reserved: the model can still grow)"; cls = over ? "bad" : "good"; }
+    // A model in a typed slot reserves the whole slot; a model in the rest, or in no slot, takes only what it holds
+    if (r.Kind === "running") { const whole = r.Slice > 0 && !r.Rest; res = over ? (whole ? "in use; if it fills its slot the room is over-booked by " : "in use; the room is over-booked by ") + gib(-left) : whole ? "in use (its full size stays reserved: the model can still grow)" : "in use"; cls = over ? "bad" : "good"; }
     else if (r.Kind === "remainder") { res = r.Fits ? "slot of " + gib(r.PlannedGiB) : "too small to use"; cls = r.Fits ? "good" : "bad"; }
     else if (r.Fits) { res = "fits: can be loaded"; cls = "good"; }
-    else { res = "does not fit: needs " + gib(r.NeedGiB) + " but only " + gib(Math.max(0, left)) + " is left"; cls = "bad"; }
+    // It does not fit: give the true reason, no room at all or not enough
+    else { res = empty > 0.05 ? "does not fit: needs " + gib(r.NeedGiB) + " but only " + gib(empty) + " is left" : "does not fit: no memory is left for it"; cls = "bad"; }
     // The sum behind the room left: the room before, minus what this slot reserves (only for slots that reserve)
-    const reserves = r.Kind === "running" || (r.Kind === "planned" && r.Fits), sum = reserves ? gib(before) + " \u2212 " + gib(r.NeedGiB) : r.Kind === "remainder" ? "" : "not reserved: " + gib(r.NeedGiB) + " is more than " + gib(Math.max(0, before));
-    // The next line starts from what is left after this one
+    const sum = reserves ? gib(before) + " \u2212 " + gib(r.NeedGiB) : "";
+    // The next line starts from what is left after this one; a slot that fits also takes from the memory for empty slots
     if (reserves) before = left;
+    if (r.Kind === "planned" && r.Fits) empty -= r.NeedGiB;
     // Add the line
     const tr = el("tr"); [name, size, takes, leftTxt, res].forEach((v, i) => { const td = el("td", i === 4 ? cls : i === 3 && leftTxt.indexOf("short") === 0 ? "bad" : "", v); if (i === 3) { const sm = el("small", "", sum); sm.style.cssText = "display:block;color:var(--muted);font-weight:400"; td.append(sm); } tr.append(td); }); t.append(tr);
   });
@@ -1622,6 +1636,10 @@ function typedChanges() {
   // Hand it back
   return out;
 }
+// Of the typed changes, the slot values to calculate with (the red limit goes along, because the green limit is checked against it)
+function typedSlotValues(changes) { const out = {}; SLOT_KEYS.concat("redPercent").forEach(k => { if (k in changes) out[k] = changes[k]; }); return out; }
+// The slot values that the what-if table was last asked about
+let planValues = "{}";
 // The question that was asked last (typed slot values with the live numbers) and the timer that waits until the typing stops
 let adviceAsked = "", adviceTimer = null;
 // What the line beside Save settings says now; the save dialog repeats it
@@ -1637,6 +1655,8 @@ function showAdvice(changes, kind, cls, text) {
 function checkSave() {
   // The person must be allowed to save
   const can = allowed(last, "saveSettings"), changes = typedChanges(), changed = Object.keys(changes).length > 0;
+  // The what-if table follows every slot value that is typed, also outside the slot boxes
+  const slotValues = JSON.stringify(typedSlotValues(changes)); if (slotValues !== planValues) { planValues = slotValues; if (planHelpUpdate) planHelpUpdate(); }
   // Switch the button, and say in its tooltip why it is off
   $("save").disabled = !can || !changed; $("save").title = !can ? "View only: administrator needed" : changed ? "" : "Nothing to save: no value was changed";
   // Nothing typed: no answer
@@ -1645,10 +1665,8 @@ function checkSave() {
   $("setmsg").textContent = ""; if (dueNote) { dueNote = ""; drawApplyDue(last); }
   // No slot setting changed: the answer is known at once
   if (!SLOT_KEYS.some(k => k in changes)) { clearTimeout(adviceTimer); adviceAsked = ""; showAdvice(changes, "now", "pass", "This change does not need Apply. Just save."); return; }
-  // The slot values to ask about (the red limit goes along, because the green limit is checked against it)
-  const ask = {}; SLOT_KEYS.concat("redPercent").forEach(k => { if (k in changes) ask[k] = changes[k]; });
   // Ask again only when a typed value or a live number changed
-  const values = JSON.stringify(ask), key = values + (last.error ? "?" : last.state.Replicas + "/" + last.budget.Proposed); if (key === adviceAsked) return; adviceAsked = key;
+  const values = JSON.stringify(typedSlotValues(changes)), key = values + (last.error ? "?" : last.state.Replicas + "/" + last.budget.Proposed); if (key === adviceAsked) return; adviceAsked = key;
   // Until the answer comes, nothing is claimed
   showAdvice(changes, "", "info", "Checking whether Apply is needed...");
   // Wait until the typing stops, then ask (this only calculates: nothing is saved)

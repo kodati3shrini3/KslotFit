@@ -7,6 +7,7 @@ package main
 
 // Import the standard library packages used by the tests
 import (
+	"net/url"       // net/url packs typed values into an address
 	"os"            // os writes the temporary settings files
 	"path/filepath" // filepath builds their paths
 	"strings"       // strings checks texts
@@ -397,6 +398,20 @@ func TestPlanEndpoint(t *testing.T) {
 		// Report the wrong refusal
 		t.Fatalf("empty list refused: %v", ok)
 	}
+	// Other typed slot settings count: with a reserve as big as the pool no size fits
+	_, full := call(h, "GET", "/api/plan?sizes=5&settings="+url.QueryEscape(`{"reserveGiB":120}`), "127.0.0.1:8762", "secret", "")
+	// The budget of that answer
+	fb, _ := full["budget"].(map[string]any)
+	// No extra slot may fit
+	if fb == nil || fb["ExtraPods"] != 0.0 {
+		// Report the ignored value
+		t.Fatalf("typed reserve was ignored: %v", full)
+	}
+	// Any other setting is refused
+	if _, bad := call(h, "GET", "/api/plan?sizes=5&settings="+url.QueryEscape(`{"logFile":"x"}`), "127.0.0.1:8762", "secret", ""); bad["error"] == "" {
+		// Report the accepted setting
+		t.Fatal("a setting that has nothing to do with slots was accepted")
+	}
 	// The endpoint is read-only and local only: a foreign host is refused
 	if code, _ := call(h, "GET", "/api/plan?sizes=5", "evil.example:8762", "", ""); code != 403 {
 		// Report the open door
@@ -484,5 +499,40 @@ func TestMarginSetting(t *testing.T) {
 	if c.validate() != nil {
 		// Report
 		t.Fatal("margin 0 refused")
+	}
+}
+
+// TestLayoutAgreesWithTheAdvice proves the what-if table and the advice count the same slots while a model sits in the rest, also when its setting asks for more memory than it holds
+func TestLayoutAgreesWithTheAdvice(t *testing.T) {
+	// A shared pool with a running model that holds 44.3 GiB, whose setting asks for 79 GiB, and two small typed sizes
+	in := BudgetInput{PoolGiB: 121.7, Unified: true, AvailGiB: 29.3, ReserveGiB: 20, RunningGiB: 44.3, PerPodGiB: 32, GreenPercent: 80, RedPercent: 80, Running: []RunningPod{{Name: "a/m", GiB: 44.3, NeedGiB: 79}}, Planned: []float64{1, 1}, SlotsInUse: 1, CurrentReplicas: 2, HardMax: 3}
+	// The advice
+	advice, err := ComputeBudget(in)
+	// It must work
+	if err != nil {
+		// Stop
+		t.Fatal(err)
+	}
+	// The same input for the what-if table
+	in.Layout = true
+	// The table
+	table, err := ComputeBudget(in)
+	// It must work
+	if err != nil {
+		// Stop
+		t.Fatal(err)
+	}
+	// Both must count the same slots
+	if advice.FitTotal != 3 || table.FitTotal != advice.FitTotal {
+		// Report
+		t.Fatalf("advice %d slots, table %d slots", advice.FitTotal, table.FitTotal)
+	}
+	// Look at the rows of the table
+	for _, r := range table.Plan {
+		// No slot may be bigger than the whole room (free memory plus what the model holds)
+		if r.PlannedGiB > table.FreeGiB+44.3+1e-9 {
+			// Report
+			t.Errorf("slot %d of %.1f GiB is bigger than the room of %.1f GiB", r.Slice, r.PlannedGiB, table.FreeGiB+44.3)
+		}
 	}
 }
