@@ -312,6 +312,10 @@ button.forcebtn:disabled { border-color:#e5b4b0; color:#c9a09c; cursor:not-allow
 .setrow.edited input { background:var(--field-edit); border-color:var(--edit-line); }
 .plangrid { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; padding:2px 0 4px; }
 .setrow.edited .pbox.used input { background:var(--field-off); border-color:var(--line); }
+/* The split buttons are grey and cannot be clicked while the slot boxes are locked */
+.plangrid button.plain:disabled { background:var(--field-off); color:var(--muted); opacity:0.55; cursor:not-allowed; }
+/* The hint beside the pen of plannedGiB: short lines next to the pen */
+.slothint { flex:1; min-width:0; line-height:1.3; }
 .plangrid .pbox { border:1px solid var(--line); border-radius:6px; padding:5px 8px; min-width:7.5rem; background:var(--card); }
 .plangrid .pbox b { display:block; font-size:0.75rem; color:var(--muted); letter-spacing:0.03em; }
 .plangrid .pbox input { width:5.5rem; }

@@ -18,7 +18,7 @@ const TIPS = {
   reserveGiB: ["Memory that must always stay free for the system itself.", "Higher: fewer slots fit. Lower: more slots fit but the machine can run short of memory.", "Pool 121.7 GiB, reserve 20: at most 101.7 GiB can ever be used by workloads."],
   slotCeiling: ["Your own cap on the number of slots. 0 = automatic: KslotFit calculates the ceiling from the free memory (never above hardMaxSlots).", "Above 0: KslotFit never proposes more than this. 0: it follows what memory allows.", "Cap 2: even if 4 workloads fit, the proposal is 2. Cap 0: the proposal is 4."],
   hardMaxSlots: ["Upper limit for the calculated ceiling (more slots do not give more compute).", "Lower: the ceiling is capped sooner. Higher: it can grow with free memory.", "Memory for 9 slots, hard max 6: the ceiling is 6."],
-  plannedGiB: ["Planned size of each workload in GiB, separated by commas (small, medium, large). The last slot is always the rest of the free memory. Empty = every workload uses perPodGiB.", "Each workload also keeps a margin (setting marginGiB). Sizes are saved largest first. The last slot is always the rest of the free memory: calculated, never typed, never an extra one. Running workloads take the smallest size that holds them; the others are tried in that order.", "27, 8: one 27 GiB model, one 8 GiB model, and the remainder as a third slot."],
+  plannedGiB: ["Planned size of each workload in GiB, one slot box per size. The last slot is always the rest of the free memory. No sizes: every workload uses perPodGiB.", "Each workload also keeps a margin (setting marginGiB). Sizes are saved largest first. The last slot is always the rest of the free memory: calculated, never typed, never an extra one. Running workloads take the smallest size that holds them; the others are tried in that order.", "27, 8: one 27 GiB model, one 8 GiB model, and the remainder as a third slot."],
   marginGiB: ["Safety space in GiB kept free around every planned workload (and taken off the rest), so that memory is never pushed to its limit.", "Higher: more safety, less room for the rest and for new workloads. Lower: more room, less space if a model grows. 0 to 4.", "0.5: a 20 GiB slot reserves 20.5 GiB; with 2 it would reserve 22."],
   perPodGiB: ["Planned memory for each new GPU workload when plannedGiB is empty (the margin, marginGiB, is added to each).", "Higher: fewer extra workloads fit. Lower: more fit. Ignored while plannedGiB holds sizes.", "A workload needs 7 GiB (+1 margin), 32 GiB free: 4 extra workloads fit; at 15 GiB only 2."],
   heldBackGiB: ["Memory kept free for models that are stopped now but will start again.", "Higher: fewer slots proposed today, no surprise when the model returns.", "A 23 GiB model is stopped but will return: set 23."],
@@ -65,7 +65,7 @@ const HELP = {
   reserveGiB: "Memory that must always stay free (GiB)",
   slotCeiling: "Your own cap on slots (0 = automatic, calculated from memory)",
   hardMaxSlots: "Upper limit for the calculated ceiling",
-  plannedGiB: "Planned size of each workload in GiB, comma separated; saved largest first (empty = perPodGiB for each)",
+  plannedGiB: "Planned size of each workload in GiB; saved largest first (no sizes: perPodGiB for each)",
   marginGiB: "Safety space kept free around every planned workload (GiB, 0 to 4)",
   perPodGiB: "Planned memory per workload when no sizes are typed (GiB)",
   heldBackGiB: "Memory held back for models that are stopped but will start again (GiB)",
@@ -1098,6 +1098,8 @@ let planGridRedraw = null;
 function attachPlanGrid(row, inp, pen) {
   // The text input stays as the one source of truth for saving and for the helper, but it is hidden
   inp.style.display = "none";
+  // The row has no field of its own, so it says where the sizes are edited
+  pen.after(el("small", "slothint", "Click the red pen, then edit the sizes in the slot boxes below."));
   // The grid is a row of its own under the field name, above the helper
   const grid = el("div", "plangrid"); row.insertBefore(grid, row.querySelector(".planhelp"));
   // The typed splits, one text per box (an empty text is a box that waits for its number); the rest is always the last split and is never typed

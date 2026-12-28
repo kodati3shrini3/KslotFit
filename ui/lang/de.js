@@ -17,6 +17,7 @@ KslotI18n.add({
   ],
   // The texts: the English sentence on the left, the German one on the right (one per line; the page shell for now, the rest follows in the next steps)
   texts: {
+    "Click the red pen, then edit the sizes in the slot boxes below.": "Klicken Sie auf den roten Stift und bearbeiten Sie dann die Grössen in den Slot-Feldern unten.", // Settings tab, hint beside the pen of plannedGiB
     "KslotFit plans and sets GPU slots for Kubernetes.": "KslotFit plant und setzt GPU-Slots für Kubernetes.", // Performance tab: notice beside the memory gauge
     "GPU time:": "GPU-Zeit:", // Performance tab: notice beside the memory gauge
     "shared equally between all GPU processes. A slot has no fixed share, and more slots do not give more compute.": "wird gleichmässig auf alle GPU-Prozesse verteilt. Ein Slot hat keinen festen Anteil, und mehr Slots bringen nicht mehr Rechenleistung.", // Performance tab: notice beside the memory gauge
@@ -248,10 +249,10 @@ KslotI18n.add({
     "Above {1}: KslotFit never proposes more than this. {2}: it follows what memory allows.": "Über {1}: KslotFit schlägt nie mehr als diesen Wert vor. {2}: Es folgt dem, was der Speicher erlaubt.", // Settings tab
     "Cap {1}: even if {2} workloads fit, the proposal is {3}. Cap {4}: the proposal is {5}.": "Obergrenze {1}: Selbst wenn {2} Workloads passen, ist der Vorschlag {3}. Obergrenze {4}: Der Vorschlag ist {5}.", // Settings tab
     "Your own cap on slots ({1} = automatic, calculated from memory)": "Ihre eigene Slot-Obergrenze ({1} = automatisch, aus dem Speicher berechnet)", // Settings tab
-    "Planned size of each workload in GiB, separated by commas (small, medium, large). The last slot is always the rest of the free memory. Empty = every workload uses perPodGiB.": "Geplante Grösse jedes Workloads in GiB, durch Kommas getrennt (klein, mittel, gross). Der letzte Slot ist immer der Rest des freien Speichers. Leer = jeder Workload verwendet perPodGiB.", // Settings tab
+    "Planned size of each workload in GiB, one slot box per size. The last slot is always the rest of the free memory. No sizes: every workload uses perPodGiB.": "Geplante Grösse jedes Workloads in GiB, ein Slot-Feld pro Grösse. Der letzte Slot ist immer der Rest des freien Speichers. Keine Grössen: Jeder Workload verwendet perPodGiB.", // Settings tab
     "Each workload also keeps a margin (setting marginGiB). Sizes are saved largest first. The last slot is always the rest of the free memory: calculated, never typed, never an extra one. Running workloads take the smallest size that holds them; the others are tried in that order.": "Jeder Workload behält zudem eine Reserve (Einstellung marginGiB). Die Grössen werden von der grössten zur kleinsten gespeichert. Der letzte Slot ist immer der Rest des freien Speichers: berechnet, nie eingetippt, nie ein zusätzlicher. Laufende Workloads nehmen die kleinste Grösse, die sie fasst; die übrigen werden in dieser Reihenfolge versucht.", // Settings tab
     "{1}, {2}: one {3} GiB model, one {4} GiB model, and the remainder as a third slot.": "{1}, {2}: ein Modell mit {3} GiB, ein Modell mit {4} GiB und der Rest als dritter Slot.", // Settings tab
-    "Planned size of each workload in GiB, comma separated; saved largest first (empty = perPodGiB for each)": "Geplante Grösse jedes Workloads in GiB, durch Kommas getrennt; grösste zuerst gespeichert (leer = perPodGiB für jeden)", // Settings tab
+    "Planned size of each workload in GiB; saved largest first (no sizes: perPodGiB for each)": "Geplante Grösse jedes Workloads in GiB; grösste zuerst gespeichert (keine Grössen: perPodGiB für jeden)", // Settings tab
     "No splits typed: every workload uses perPodGiB. Add a split to plan sizes; the last split is always the rest of the free memory.": "Keine Aufteilung eingegeben: Jeder Workload verwendet perPodGiB. Fügen Sie eine Aufteilung hinzu, um Grössen zu planen; die letzte Aufteilung ist immer der Rest des freien Speichers.", // Settings tab
     "+ Add a split": "+ Aufteilung hinzufügen", // Settings tab
     "− Remove last split": "− Letzte Aufteilung entfernen", // Settings tab
